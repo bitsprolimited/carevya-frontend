@@ -17,20 +17,38 @@ import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/careg
 import { VerifyPayoutOtpModal } from "@/features/caregiver-dashboard/components/verify-payout-otp-modal";
 import { WithdrawEarningsModal } from "@/features/caregiver-dashboard/components/withdraw-earnings-modal";
 import {
-  defaultPayoutAccount,
-  earningsBookingRowsSeed,
-  earningsSummarySeed,
+  mapBankOptions,
+  mapEarningsBookingRow,
+  mapEarningsSummary,
+  mapPayoutAccount,
+  mapPayoutHistoryEntry,
+} from "@/features/caregiver-dashboard/lib/map-caregiver-earnings";
+import {
   formatNaira,
-  maskAccountNumber,
-  payoutHistorySeed,
-} from "@/features/caregiver-dashboard/data/mock-earnings";
+  koboToNaira,
+} from "@/features/caregiver-dashboard/lib/record-helpers";
+import {
+  addCaregiverPayoutAccount,
+  createCaregiverWithdrawal,
+  downloadCaregiverEarningsStatement,
+  getCaregiverEarningsSummary,
+  getCaregiverPayoutAccount,
+  listCaregiverEarnings,
+  listCaregiverWithdrawals,
+} from "@/features/caregiver-dashboard/services/caregiver-earnings-service";
 import type {
   EarningsBookingRow,
   EarningsBookingStatus,
   EarningsPeriod,
+  NigerianBankOption,
   PayoutAccount,
   PayoutHistoryEntry,
 } from "@/features/caregiver-dashboard/types/earnings";
+
+function maskAccountNumber(accountNumber: string): string {
+  const last4 = accountNumber.replace(/\D/g, "").slice(-4) || "----";
+  return `•••• ${last4}`;
+}
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -137,15 +155,16 @@ export function CaregiverEarningsView({
   initialEmptyAccount?: boolean;
 }) {
   const [period, setPeriod] = useState<EarningsPeriod>("this_month");
-  const [available, setAvailable] = useState(earningsSummarySeed.available);
-  const [onHold] = useState(earningsSummarySeed.onHold);
-  const [totalEarned] = useState(earningsSummarySeed.totalEarned);
-  const [rows, setRows] = useState<EarningsBookingRow[]>(earningsBookingRowsSeed);
-  const [history, setHistory] =
-    useState<PayoutHistoryEntry[]>(payoutHistorySeed);
-  const [account, setAccount] = useState<PayoutAccount | null>(
-    initialEmptyAccount ? null : defaultPayoutAccount,
-  );
+  const [available, setAvailable] = useState(0);
+  const [onHold, setOnHold] = useState(0);
+  const [totalEarned, setTotalEarned] = useState(0);
+  const [rows, setRows] = useState<EarningsBookingRow[]>([]);
+  const [history, setHistory] = useState<PayoutHistoryEntry[]>([]);
+  const [account, setAccount] = useState<PayoutAccount | null>(null);
+  const [banks, setBanks] = useState<NigerianBankOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [minWithdrawal, setMinWithdrawal] = useState(0);
 
   const [addOpen, setAddOpen] = useState(false);
   const [otpOpen, setOtpOpen] = useState(false);
@@ -157,6 +176,54 @@ export function CaregiverEarningsView({
 
   const periodLabel =
     PERIOD_OPTIONS.find((option) => option.id === period)?.label ?? "This month";
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void (async () => {
+      try {
+        const [earningsRes, summaryRes, payoutRes, withdrawalsRes] =
+          await Promise.all([
+            listCaregiverEarnings(),
+            getCaregiverEarningsSummary(),
+            getCaregiverPayoutAccount(),
+            listCaregiverWithdrawals(),
+          ]);
+        if (cancelled) return;
+        const summary = mapEarningsSummary(summaryRes.summary as Record<string, unknown>);
+        setTotalEarned(summary.totalEarned);
+        setOnHold(summary.onHold);
+        setAvailable(summary.availableToWithdraw || summary.available);
+        setRows((earningsRes.earnings ?? []).map(mapEarningsBookingRow));
+        setHistory(
+          (withdrawalsRes.withdrawals ?? []).map(mapPayoutHistoryEntry),
+        );
+        if (!initialEmptyAccount) {
+          setAccount(
+            mapPayoutAccount(payoutRes.payoutAccount ?? null),
+          );
+        }
+        setBanks(mapBankOptions(payoutRes.banks));
+        setMinWithdrawal(
+          koboToNaira(
+            payoutRes.minWithdrawal ?? withdrawalsRes.minWithdrawal ?? 0,
+          ),
+        );
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load earnings",
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialEmptyAccount]);
 
   const summaryCards = useMemo(
     () => [
@@ -211,6 +278,15 @@ export function CaregiverEarningsView({
           showSearch={false}
         />
 
+        {error ? (
+          <div
+            role="alert"
+            className="rounded-2xl border border-danger/20 bg-[#FEECEC] px-4 py-3 text-sm text-danger"
+          >
+            {error}
+          </div>
+        ) : null}
+
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <PeriodFilter value={period} onChange={setPeriod} />
           <div className="flex flex-wrap items-center gap-2">
@@ -218,9 +294,20 @@ export function CaregiverEarningsView({
               type="button"
               variant="secondary"
               className="h-10 rounded-full px-4"
-              onClick={() =>
-                appToast.message(`Statement for ${periodLabel} downloaded`)
-              }
+              onClick={() => {
+                void (async () => {
+                  try {
+                    await downloadCaregiverEarningsStatement();
+                    appToast.success(`Statement for ${periodLabel} requested`);
+                  } catch (err) {
+                    appToast.error(
+                      err instanceof Error
+                        ? err.message
+                        : "Could not download statement",
+                    );
+                  }
+                })();
+              }}
             >
               <Download className="size-4" aria-hidden />
               Download statement
@@ -294,6 +381,16 @@ export function CaregiverEarningsView({
                   </tr>
                 </thead>
                 <tbody>
+                  {loading ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-5 py-10 text-center text-sm text-navy/50"
+                      >
+                        Loading earnings…
+                      </td>
+                    </tr>
+                  ) : null}
                   {rows.map((row) => {
                     const status = STATUS_STYLES[row.status];
                     return (
@@ -445,11 +542,26 @@ export function CaregiverEarningsView({
 
       <AddPayoutAccountModal
         open={addOpen}
+        banks={banks}
         onClose={() => setAddOpen(false)}
         onContinue={(draft) => {
-          setDraftAccount(draft);
-          setAddOpen(false);
-          setOtpOpen(true);
+          void (async () => {
+            try {
+              await addCaregiverPayoutAccount({
+                bankCode: draft.bankCode,
+                accountNumber: draft.accountNumber,
+              });
+              setDraftAccount(draft);
+              setAddOpen(false);
+              setOtpOpen(true);
+            } catch (err) {
+              appToast.error(
+                err instanceof Error
+                  ? err.message
+                  : "Could not add payout account",
+              );
+            }
+          })();
         }}
       />
 
@@ -481,29 +593,43 @@ export function CaregiverEarningsView({
           account={account}
           onClose={() => setWithdrawOpen(false)}
           onWithdraw={(amount) => {
-            setAvailable((current) => Math.max(0, current - amount));
-            setRows((current) =>
-              current.map((row) =>
-                row.status === "available"
-                  ? { ...row, status: "paid_out" }
-                  : row,
-              ),
-            );
-            setHistory((current) => [
-              {
-                id: `po-${Date.now()}`,
-                amount,
-                bankShortName: account.bankShortName,
-                last4: account.last4,
-                status: "processing",
-                dateLabel: "Today",
-              },
-              ...current,
-            ]);
-            setWithdrawOpen(false);
-            appToast.success(
-              `Withdrawal of ${formatNaira(amount)} requested · it should reach ${account.bankShortName} ${maskAccountNumber(account.accountNumber)} by tomorrow.`,
-            );
+            void (async () => {
+              if (minWithdrawal > 0 && amount < minWithdrawal) {
+                appToast.error(
+                  `Minimum withdrawal is ${formatNaira(minWithdrawal)}`,
+                );
+                return;
+              }
+              try {
+                const result = await createCaregiverWithdrawal({
+                  amount: Math.round(amount * 100),
+                });
+                const remaining = koboToNaira(result.remainingAvailable);
+                setAvailable(remaining);
+                setHistory((current) => [
+                  {
+                    id: String(
+                      (result.withdrawal as Record<string, unknown> | undefined)
+                        ?.id ?? `po-${Date.now()}`,
+                    ),
+                    amount,
+                    bankShortName: account.bankShortName,
+                    last4: account.last4,
+                    status: "processing",
+                    dateLabel: "Today",
+                  },
+                  ...current,
+                ]);
+                setWithdrawOpen(false);
+                appToast.success(
+                  `Withdrawal of ${formatNaira(amount)} requested · it should reach ${account.bankShortName} ${maskAccountNumber(account.accountNumber)} soon.`,
+                );
+              } catch (err) {
+                appToast.error(
+                  err instanceof Error ? err.message : "Withdrawal failed",
+                );
+              }
+            })();
           }}
         />
       ) : null}

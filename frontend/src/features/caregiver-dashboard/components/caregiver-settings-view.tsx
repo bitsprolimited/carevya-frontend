@@ -3,16 +3,19 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
-import {
-  DeleteCaregiverAccountModal,
-  type CaregiverDeletionBlockers,
-} from "@/features/caregiver-dashboard/components/delete-caregiver-account-modal";
+import { DeleteCaregiverAccountModal } from "@/features/caregiver-dashboard/components/delete-caregiver-account-modal";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
-import { earningsSummarySeed } from "@/features/caregiver-dashboard/data/mock-earnings";
+import { requestAccountDataExport } from "@/features/account/services/account-service";
+import {
+  getSettings,
+  type ChannelTogglesDto,
+  updateNotificationSettings,
+  updatePrivacySettings,
+} from "@/features/settings/services/settings-service";
 import { signOut } from "@/lib/auth-client";
 import { appToast } from "@/lib/toast";
 
@@ -24,65 +27,103 @@ type NotificationRow = {
   channels: Record<Channel, boolean>;
 };
 
-const INITIAL_ROWS: NotificationRow[] = [
-  {
-    id: "requests",
-    label: "Request updates",
-    channels: { inApp: true, email: true, sms: true },
-  },
-  {
-    id: "messages",
-    label: "New messages",
-    channels: { inApp: true, email: false, sms: true },
-  },
-  {
-    id: "reminders",
-    label: "Care/Visit reminders",
-    channels: { inApp: true, email: true, sms: false },
-  },
-  {
-    id: "payments",
-    label: "Payments & Receipts",
-    channels: { inApp: true, email: true, sms: false },
-  },
-  {
-    id: "tips",
-    label: "Tips & product news",
-    channels: { inApp: false, email: false, sms: false },
-  },
-  {
-    id: "missed",
-    label: "Missed Call Alerts",
-    channels: { inApp: false, email: false, sms: false },
-  },
+const ROW_META: Array<{
+  id: string;
+  label: string;
+  apiKey: keyof Parameters<typeof updateNotificationSettings>[0];
+}> = [
+  { id: "requests", label: "Request updates", apiKey: "request_updates" },
+  { id: "messages", label: "New messages", apiKey: "new_messages" },
+  { id: "reminders", label: "Care/Visit reminders", apiKey: "carevya_reminders" },
+  { id: "payments", label: "Payments & Receipts", apiKey: "payments_receipts" },
+  { id: "tips", label: "Tips & product news", apiKey: "tips_product_news" },
+  { id: "missed", label: "Missed Call Alerts", apiKey: "missed_call_alerts" },
 ];
 
-export function CaregiverSettingsView({
-  allowDelete = false,
-}: {
-  /** When true, delete is not blocked by booking/balance (demo). */
-  allowDelete?: boolean;
-}) {
+const DEFAULT_CHANNELS: ChannelTogglesDto = {
+  inApp: true,
+  email: false,
+  sms: false,
+  whatsapp: false,
+};
+
+export function CaregiverSettingsView() {
   const router = useRouter();
-  const [rows, setRows] = useState(INITIAL_ROWS);
+  const [rows, setRows] = useState<NotificationRow[]>(
+    ROW_META.map((row) => ({
+      id: row.id,
+      label: row.label,
+      channels: { ...DEFAULT_CHANNELS, inApp: true },
+    })),
+  );
   const [shareAfterRequest, setShareAfterRequest] = useState(true);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
 
-  const blockers: CaregiverDeletionBlockers = allowDelete
-    ? { activeBookingReference: null, availableToWithdraw: 0 }
-    : {
-        activeBookingReference: "#CV-2041",
-        availableToWithdraw: earningsSummarySeed.available,
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const data = await getSettings();
+        if (cancelled) return;
+        const notifications = data.notifications ?? {};
+        setRows(
+          ROW_META.map((row) => ({
+            id: row.id,
+            label: row.label,
+            channels: {
+              ...DEFAULT_CHANNELS,
+              ...(notifications[row.apiKey as string] as
+                | ChannelTogglesDto
+                | undefined),
+            },
+          })),
+        );
+        setShareAfterRequest(
+          Boolean(
+            data.privacy?.shareHealthDetailsAfterRequest ?? shareAfterRequest,
+          ),
+        );
+      } catch {
+        // keep defaults
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function persistNotifications(nextRows: NotificationRow[]) {
+    const body: Record<string, ChannelTogglesDto> = {};
+    for (const row of nextRows) {
+      const meta = ROW_META.find((item) => item.id === row.id);
+      if (!meta) continue;
+      body[meta.apiKey as string] = {
+        ...row.channels,
+        whatsapp: row.channels.sms,
       };
+    }
+    try {
+      await updateNotificationSettings(body as never);
+    } catch (err) {
+      appToast.error(
+        err instanceof Error ? err.message : "Could not save notification settings",
+      );
+    }
+  }
 
   function setChannel(rowId: string, channel: Channel, value: boolean) {
-    setRows((current) =>
-      current.map((row) =>
+    setRows((current) => {
+      const next = current.map((row) =>
         row.id === rowId
           ? { ...row, channels: { ...row.channels, [channel]: value } }
           : row,
-      ),
-    );
+      );
+      void persistNotifications(next);
+      return next;
+    });
   }
 
   return (
@@ -93,6 +134,10 @@ export function CaregiverSettingsView({
           subtitle="Manage notifications, appearance and your account."
           showSearch={false}
         />
+
+        {loading ? (
+          <p className="mt-6 text-sm text-navy/50">Loading settings…</p>
+        ) : null}
 
         <section className="mt-6 rounded-2xl border border-[#E8EEF5] bg-white p-5 shadow-sm">
           <h2 className="text-base font-bold text-navy">Notification settings</h2>
@@ -147,7 +192,18 @@ export function CaregiverSettingsView({
             <div className="rounded-2xl border border-[#E8EEF5] px-4 py-3">
               <Toggle
                 checked={shareAfterRequest}
-                onChange={setShareAfterRequest}
+                onChange={(next) => {
+                  setShareAfterRequest(next);
+                  void updatePrivacySettings({
+                    shareHealthDetailsAfterRequest: next,
+                  }).catch((err) =>
+                    appToast.error(
+                      err instanceof Error
+                        ? err.message
+                        : "Could not save privacy settings",
+                    ),
+                  );
+                }}
                 label="Share health details only after I send a request"
                 description="Careseekers won’t see private notes until a request is accepted."
               />
@@ -166,7 +222,20 @@ export function CaregiverSettingsView({
                 type="button"
                 variant="secondary"
                 className="h-9 rounded-full px-4 text-xs"
-                onClick={() => appToast.message("Download requested")}
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      await requestAccountDataExport();
+                      appToast.success("Data export requested — we'll email you when it's ready.");
+                    } catch (err) {
+                      appToast.error(
+                        err instanceof Error
+                          ? err.message
+                          : "Could not request data export",
+                      );
+                    }
+                  })();
+                }}
               >
                 Request download
               </Button>
@@ -226,7 +295,6 @@ export function CaregiverSettingsView({
 
       <DeleteCaregiverAccountModal
         open={deleteOpen}
-        blockers={blockers}
         onClose={() => setDeleteOpen(false)}
         onDeleted={async () => {
           appToast.success("Account deleted");

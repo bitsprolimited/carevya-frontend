@@ -10,11 +10,20 @@ import { CareseekerTopbar } from "@/features/dashboard/components/careseeker-top
 import { FindCareContentSkeleton } from "@/features/dashboard/components/dashboard-skeleton";
 import { FiltersDrawer } from "@/features/dashboard/components/filters-drawer";
 import { MessageCaregiverModal } from "@/features/dashboard/components/message-caregiver-modal";
-import { getCaregiverProfile } from "@/features/dashboard/data/caregiver-profiles";
+import {
+  fetchCaregiverProfile,
+  getCaregiverProfile,
+} from "@/features/dashboard/data/caregiver-profiles";
 import { useBookingsStore } from "@/features/dashboard/hooks/use-bookings-store";
-import { mapRecommendedCaregivers } from "@/features/dashboard/lib/map-dashboard-api";
 import { filterCaregivers } from "@/features/dashboard/lib/filter-caregivers";
+import { mapRecommendedCaregivers } from "@/features/dashboard/lib/map-dashboard-api";
+import {
+  dashboardFiltersToQuery,
+  mapCaregiverCard,
+} from "@/features/caregivers/lib/map-caregiver-api";
+import { listCaregivers, saveCaregiver, unsaveCaregiver } from "@/features/caregivers/services/caregivers-service";
 import { getDashboardRecommended } from "@/features/dashboard/services/dashboard-service";
+import { appToast } from "@/lib/toast";
 import {
   defaultDashboardFilters,
   type Caregiver,
@@ -34,7 +43,15 @@ export function FindCareView() {
   const recipients = useCareRecipientsStore((state) => state.items);
 
   const bookings = useBookingsStore((state) => state.bookings);
+  const loadBookings = useBookingsStore((state) => state.load);
   const [catalog, setCatalog] = useState<Caregiver[]>([]);
+  const [catalogCounts, setCatalogCounts] = useState({
+    all: 0,
+    saved: 0,
+    booked: 0,
+    contacted: 0,
+  });
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<FindCareTab>("all");
   const [page, setPage] = useState(1);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -46,12 +63,14 @@ export function FindCareView() {
     recipientId: null,
   }));
   const [messageBooking, setMessageBooking] = useState<Booking | null>(null);
+  const [, setMessageProfileReady] = useState(0);
   const [initialLoading, setInitialLoading] = useState(true);
 
   useEffect(() => {
     if (!hydrated) return;
     void loadRecipients();
-  }, [hydrated, loadRecipients]);
+    void loadBookings();
+  }, [hydrated, loadRecipients, loadBookings]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -70,12 +89,41 @@ export function FindCareView() {
         if (!cancelled) setInitialLoading(false);
         return;
       }
+      setLoadError(null);
+      setInitialLoading(true);
       try {
-        const recommended = await getDashboardRecommended({ recipientId });
+        const query = dashboardFiltersToQuery(filters, tab, page);
+        const listed = await listCaregivers(query);
         if (cancelled) return;
-        setCatalog(mapRecommendedCaregivers(recommended, recipientId));
+        let nextCatalog = (listed.results ?? []).map((card) =>
+          mapCaregiverCard(card, recipientId),
+        );
+        if (tab === "all" && nextCatalog.length === 0) {
+          const recommended = await getDashboardRecommended({ recipientId });
+          if (!cancelled) {
+            nextCatalog = mapRecommendedCaregivers(recommended, recipientId);
+          }
+        }
+        if (cancelled) return;
+        setCatalog(nextCatalog);
+        setCatalogCounts({
+          all: listed.counts?.all ?? nextCatalog.length,
+          saved: listed.counts?.saved ?? nextCatalog.filter((c) => c.saved).length,
+          booked:
+            listed.counts?.booked ??
+            bookings.filter(
+              (item) =>
+                item.status === "accepted" || item.status === "confirmed",
+            ).length,
+          contacted:
+            listed.counts?.contacted ??
+            nextCatalog.filter((c) => c.contacted).length,
+        });
       } catch {
-        if (!cancelled) setCatalog([]);
+        if (!cancelled) {
+          setCatalog([]);
+          setLoadError("Could not load caregivers");
+        }
       } finally {
         if (!cancelled) setInitialLoading(false);
       }
@@ -83,7 +131,7 @@ export function FindCareView() {
     return () => {
       cancelled = true;
     };
-  }, [hydrated, recipientId]);
+  }, [hydrated, recipientId, tab, page, filters, bookings]);
 
   const selectedRecipient =
     recipients.find((item) => item.id === recipientId) ?? recipients[0];
@@ -123,14 +171,18 @@ export function FindCareView() {
 
   const counts = useMemo(
     () => ({
-      all: catalog.length,
-      saved: catalog.filter((item) => item.saved).length,
-      booked: bookings.filter(
-        (item) => item.status === "accepted" || item.status === "confirmed",
-      ).length,
-      contacted: catalog.filter((item) => item.contacted).length,
+      all: catalogCounts.all || catalog.length,
+      saved: catalogCounts.saved || catalog.filter((item) => item.saved).length,
+      booked:
+        catalogCounts.booked ||
+        bookings.filter(
+          (item) => item.status === "accepted" || item.status === "confirmed",
+        ).length,
+      contacted:
+        catalogCounts.contacted ||
+        catalog.filter((item) => item.contacted).length,
     }),
-    [catalog, bookings],
+    [catalog, bookings, catalogCounts],
   );
 
   const showBookedList = tab === "booked";
@@ -160,12 +212,35 @@ export function FindCareView() {
     ? getCaregiverProfile(messageBooking.caregiverId)
     : null;
 
+  useEffect(() => {
+    if (!messageBooking?.caregiverId) return;
+    void fetchCaregiverProfile(messageBooking.caregiverId).then(() =>
+      setMessageProfileReady((value) => value + 1),
+    );
+  }, [messageBooking?.caregiverId]);
+
   function toggleSave(id: string) {
-    setCatalog((current) =>
-      current.map((item) =>
-        item.id === id ? { ...item, saved: !item.saved } : item,
+    const current = catalog.find((item) => item.id === id);
+    if (!current) return;
+    const nextSaved = !current.saved;
+    setCatalog((items) =>
+      items.map((item) =>
+        item.id === id ? { ...item, saved: nextSaved } : item,
       ),
     );
+    void (async () => {
+      try {
+        if (nextSaved) await saveCaregiver(id);
+        else await unsaveCaregiver(id);
+      } catch {
+        setCatalog((items) =>
+          items.map((item) =>
+            item.id === id ? { ...item, saved: !nextSaved } : item,
+          ),
+        );
+        appToast.error("Could not update saved caregivers");
+      }
+    })();
   }
 
   function clearFilters() {
@@ -204,6 +279,12 @@ export function FindCareView() {
             setPage(1);
           }}
         />
+
+        {loadError ? (
+          <p className="mt-4 rounded-2xl border border-danger/20 bg-[#FEECEC] px-4 py-3 text-sm text-danger">
+            {loadError}
+          </p>
+        ) : null}
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div
@@ -361,6 +442,7 @@ export function FindCareView() {
           open={Boolean(messageBooking)}
           onClose={() => setMessageBooking(null)}
           caregiver={messageProfile}
+          bookingId={messageBooking?.id}
         />
       ) : null}
     </CareseekerShell>

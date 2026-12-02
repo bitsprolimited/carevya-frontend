@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { CaregiverPlaceholderView } from "@/features/caregiver-dashboard/components/caregiver-placeholder-view";
+import { Suspense } from "react";
+import { CaregiverMessagesView } from "@/features/caregiver-dashboard/components/caregiver-messages-view";
 
 export const metadata: Metadata = {
   title: "Messages",
@@ -7,9 +8,8 @@ export const metadata: Metadata = {
 
 export default function CaregiverMessagesPage() {
   return (
-    <CaregiverPlaceholderView
-      title="Messages"
-      subtitle="Chat with careseekers about care requests."
-    />
+    <Suspense fallback={null}>
+      <CaregiverMessagesView />
+    </Suspense>
   );
 }

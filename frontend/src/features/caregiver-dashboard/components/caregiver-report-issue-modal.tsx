@@ -6,10 +6,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import {
-  CAREGIVER_BOOKING_ISSUE_OPTIONS,
   CAREGIVER_REPORT_NO_BOOKING_ID,
   type CaregiverReportBookingOption,
 } from "@/features/caregiver-dashboard/data/mock-bookings";
+import {
+  CAREGIVER_BOOKING_ISSUE_OPTIONS,
+  issueCategoryFromLabel,
+} from "@/features/caregiver-dashboard/lib/issue-categories";
+import { createIssueReport } from "@/features/issue-reports/services/issue-reports-service";
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -99,17 +103,35 @@ export function CaregiverReportIssueModal({
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, [issueMenuOpen, bookingMenuOpen]);
 
-  function handleSubmit() {
+  async function handleSubmit() {
     if (!details.trim()) {
       appToast.error("Please tell us more about the issue.");
       return;
     }
-    appToast.success(
-      safetyConcern
-        ? "Safety report submitted — our team will prioritise this"
-        : "Issue report submitted",
-    );
-    onClose();
+    const bookingId =
+      selectedBooking?.id &&
+      selectedBooking.id !== CAREGIVER_REPORT_NO_BOOKING_ID &&
+      selectedBooking.id !== "locked"
+        ? selectedBooking.id
+        : null;
+    try {
+      await createIssueReport({
+        category: issueCategoryFromLabel(issue),
+        bookingId,
+        details: details.trim(),
+        isSafetyConcern: safetyConcern,
+      });
+      appToast.success(
+        safetyConcern
+          ? "Safety report submitted — our team will prioritise this"
+          : "Issue report submitted",
+      );
+      onClose();
+    } catch (err) {
+      appToast.error(
+        err instanceof Error ? err.message : "Could not submit report",
+      );
+    }
   }
 
   return (
@@ -348,7 +370,7 @@ export function CaregiverReportIssueModal({
           </Button>
           <Button
             type="button"
-            onClick={handleSubmit}
+            onClick={() => void handleSubmit()}
             className="h-11 flex-1 rounded-full"
           >
             Submit report

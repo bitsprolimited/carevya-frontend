@@ -6,6 +6,7 @@ import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import type { Booking } from "@/features/dashboard/types/bookings";
+import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 const REVIEW_TAGS = [
@@ -20,11 +21,13 @@ export function CareReviewModal({
   onClose,
   booking,
   onSubmitted,
+  onCompleteCare,
 }: {
   open: boolean;
   onClose: () => void;
   booking: Booking | null;
   onSubmitted?: () => void;
+  onCompleteCare?: () => Promise<void>;
 }) {
   const titleId = useId();
   const [wentWell, setWentWell] = useState(true);
@@ -53,10 +56,19 @@ export function CareReviewModal({
 
   async function handleSubmit() {
     setSubmitting(true);
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    setSubmitting(false);
-    onSubmitted?.();
-    onClose();
+    try {
+      if (wentWell && onCompleteCare) {
+        await onCompleteCare();
+      }
+      onSubmitted?.();
+      onClose();
+    } catch (err) {
+      appToast.error(
+        err instanceof Error ? err.message : "Could not complete care",
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (

@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { CHECK_IN_TIMES } from "@/features/caregiver-dashboard/data/mock-bookings";
+import { dateToApiString } from "@/features/caregiver-dashboard/lib/map-caregiver-bookings";
 import { cn } from "@/lib/utils";
 
 function formatDateLabel(date: Date): string {
@@ -43,6 +44,7 @@ export function CheckInModal({
   onClose: () => void;
   onConfirm: (payload: {
     dateLabel: string;
+    dateIso: string;
     timeLabel: string;
     note: string;
   }) => void;
@@ -51,8 +53,8 @@ export function CheckInModal({
   helperText?: string;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const [selectedDate, setSelectedDate] = useState(() => new Date(2026, 9, 15));
-  const [monthCursor, setMonthCursor] = useState(() => new Date(2026, 9, 1));
+  const [selectedDate, setSelectedDate] = useState(() => new Date());
+  const [monthCursor, setMonthCursor] = useState(() => startOfMonth(new Date()));
   const [timeLabel, setTimeLabel] = useState(defaultTime);
   const [note, setNote] = useState("");
   const [dateOpen, setDateOpen] = useState(false);
@@ -60,8 +62,9 @@ export function CheckInModal({
 
   useEffect(() => {
     if (!open) return;
-    setSelectedDate(new Date(2026, 9, 15));
-    setMonthCursor(new Date(2026, 9, 1));
+    const today = new Date();
+    setSelectedDate(today);
+    setMonthCursor(startOfMonth(today));
     setTimeLabel(defaultTime);
     setNote("");
     setDateOpen(false);
@@ -294,6 +297,7 @@ export function CheckInModal({
             onClick={() =>
               onConfirm({
                 dateLabel,
+                dateIso: dateToApiString(selectedDate),
                 timeLabel,
                 note: note.trim(),
               })

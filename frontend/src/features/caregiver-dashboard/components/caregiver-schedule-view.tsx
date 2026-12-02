@@ -10,31 +10,136 @@ import {
   Plus,
 } from "lucide-react";
 import Image from "next/image";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AddTimeOffModal } from "@/features/caregiver-dashboard/components/add-time-off-modal";
+import { EditWeeklyVisitsModal } from "@/features/caregiver-dashboard/components/edit-weekly-visits-modal";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
 import {
-  bookingPreferences,
+  getCaregiverReportBookingOptionsFromStore,
+  useCaregiverBookingsStore,
+} from "@/features/caregiver-dashboard/hooks/use-caregiver-bookings-store";
+import {
+  createCaregiverTimeOff,
+  getCaregiverAvailability,
+  listCaregiverTimeOff,
+  replaceCaregiverAvailability,
+  setCaregiverAcceptingRequests,
+  type TimeBand,
+} from "@/features/caregiver-dashboard/services/caregiver-availability-service";
+import { pick, str } from "@/features/caregiver-dashboard/lib/record-helpers";
+import {
+  bookingPreferences as bookingPreferencesFallback,
   buildMonthCells,
   formatScheduleDateKey,
   formatScheduleRangeLabel,
-  parseScheduleDate,
-  SCHEDULE_DEMO_TODAY,
   scheduleBookingBlocks,
   schedulePatients,
-  timeOffSeed,
-  weeklyVisitRows,
+  weeklyVisitRows as weeklyVisitRowsFallback,
 } from "@/features/caregiver-dashboard/data/mock-schedule";
 import type {
+  BookingPreferences,
   ScheduleBookingBlock,
+  ScheduleDayPart,
   SchedulePatient,
+  ScheduleWeekday,
   TimeOffEntry,
+  WeeklyVisitRow,
 } from "@/features/caregiver-dashboard/types/schedule";
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
+const WEEKDAY_KEYS = [
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+  "sunday",
+] as const;
+
+const WEEKDAY_SHORT: Record<(typeof WEEKDAY_KEYS)[number], string> = {
+  monday: "Mon",
+  tuesday: "Tue",
+  wednesday: "Wed",
+  thursday: "Thu",
+  friday: "Fri",
+  saturday: "Sat",
+  sunday: "Sun",
+};
+
+const TRAVEL_LABELS: Record<string, string> = {
+  "5": "Up to 5 km",
+  "10": "Up to 10 km",
+  "20": "Up to 20 km",
+  anywhere: "Anywhere in Lagos",
+};
+
+const ARRANGEMENT_LABELS: Record<string, string> = {
+  live_in: "Live-in",
+  full_day: "Full day",
+  part_time: "Part-time",
+  overnight: "Overnight",
+  weekends_only: "Weekends only",
+};
+
+const BAND_LABELS: Record<TimeBand, ScheduleDayPart> = {
+  morning: "Morning",
+  afternoon: "Afternoon",
+  evening: "Evening",
+  night: "Night",
+};
+
+function mapWeeklyVisits(
+  weeklyVisits: Record<string, TimeBand[] | "off"> | undefined,
+): WeeklyVisitRow[] {
+  if (!weeklyVisits) return weeklyVisitRowsFallback;
+  return WEEKDAY_KEYS.map((key) => {
+    const value = weeklyVisits[key];
+    const slots: ScheduleDayPart[] =
+      !value || value === "off"
+        ? []
+        : Array.isArray(value)
+          ? value
+              .map((band) => BAND_LABELS[band])
+              .filter((band): band is ScheduleDayPart => Boolean(band))
+          : [];
+    return {
+      day: WEEKDAY_SHORT[key] as ScheduleWeekday,
+      slots,
+    };
+  });
+}
+
+function mapBookingPreferences(
+  raw: Record<string, unknown> | undefined,
+): BookingPreferences {
+  if (!raw) return bookingPreferencesFallback;
+  const areas = Array.isArray(raw.areas)
+    ? raw.areas.filter((item): item is string => typeof item === "string")
+    : bookingPreferencesFallback.areas;
+  const travelKm = str(raw.travelKm, "");
+  const travel =
+    TRAVEL_LABELS[travelKm] ??
+    (travelKm ? travelKm : bookingPreferencesFallback.travel);
+  const maxLiveIn = Number(raw.maxLiveInMonths);
+  const liveIn = Number.isFinite(maxLiveIn) && maxLiveIn > 0
+    ? `Up to ${String(maxLiveIn)} months at a time`
+    : bookingPreferencesFallback.liveIn;
+  const arrangements = Array.isArray(raw.arrangements)
+    ? raw.arrangements
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => ARRANGEMENT_LABELS[item] ?? item)
+    : bookingPreferencesFallback.arrangements;
+  return { areas, travel, liveIn, arrangements };
+}
+
+function todayKey(): string {
+  return formatScheduleDateKey(new Date());
+}
 
 const accentStyles = {
   pink: {
@@ -250,14 +355,93 @@ function startChipForDay(
 }
 
 export function CaregiverScheduleView() {
-  const demoToday = parseScheduleDate(SCHEDULE_DEMO_TODAY);
-  const [monthCursor, setMonthCursor] = useState(
-    () => new Date(demoToday.getFullYear(), demoToday.getMonth(), 1),
-  );
+  const today = todayKey();
+  const [monthCursor, setMonthCursor] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
   const [filterId, setFilterId] = useState("all");
+  const bookingItems = useCaregiverBookingsStore((state) => state.items);
+  const loadBookings = useCaregiverBookingsStore((state) => state.load);
   const [accepting, setAccepting] = useState(true);
-  const [timeOff, setTimeOff] = useState<TimeOffEntry[]>(timeOffSeed);
+  const [timeOff, setTimeOff] = useState<TimeOffEntry[]>([]);
+  const [weeklyVisitRows, setWeeklyVisitRows] = useState<WeeklyVisitRow[]>(
+    weeklyVisitRowsFallback,
+  );
+  const [bookingPreferences, setBookingPreferences] =
+    useState<BookingPreferences>(bookingPreferencesFallback);
   const [addOpen, setAddOpen] = useState(false);
+  const [editWeeklyOpen, setEditWeeklyOpen] = useState(false);
+  const [scheduleLoading, setScheduleLoading] = useState(true);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+
+  const refreshSchedule = useCallback(async () => {
+    setScheduleLoading(true);
+    setScheduleError(null);
+    try {
+      const [availability, timeOffRes] = await Promise.all([
+        getCaregiverAvailability(),
+        listCaregiverTimeOff(),
+      ]);
+      const block = availability.availability;
+      setAccepting(Boolean(block?.acceptingNewRequests ?? true));
+      setWeeklyVisitRows(mapWeeklyVisits(block?.weeklyVisits));
+      setBookingPreferences(
+        mapBookingPreferences(
+          block?.bookingPreferences as Record<string, unknown> | undefined,
+        ),
+      );
+      const mapped = (timeOffRes.timeOff ?? []).map((entry, index) => ({
+        id: str(pick(entry, "id"), `toff-${index}`),
+        reason: str(pick(entry, "reason"), "Time off"),
+        startDate: str(pick(entry, "startsOn", "startDate"), ""),
+        endDate: str(pick(entry, "endsOn", "endDate"), ""),
+      }));
+      setTimeOff(mapped.filter((entry) => entry.startDate && entry.endDate));
+    } catch (err) {
+      setScheduleError(
+        err instanceof Error ? err.message : "Failed to load availability",
+      );
+    } finally {
+      setScheduleLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBookings("in_progress");
+  }, [loadBookings]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        await refreshSchedule();
+      } finally {
+        if (cancelled) return;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshSchedule]);
+
+  const scheduleBookingsFromApi = useMemo(
+    () =>
+      getCaregiverReportBookingOptionsFromStore(bookingItems).map((item) => ({
+        id: item.id,
+        reference: item.reference,
+        patientId: item.id,
+        arrangement: item.careLabel,
+        startDate: "",
+        endDate: "",
+        startTimeLabel: item.dateLabel,
+      })),
+    [bookingItems],
+  );
+  const calendarBookings =
+    scheduleBookingsFromApi.length > 0
+      ? scheduleBookingsFromApi
+      : scheduleBookingBlocks;
 
   const monthLabel = monthCursor.toLocaleDateString("en-US", {
     month: "long",
@@ -272,11 +456,11 @@ export function CaregiverScheduleView() {
   const visibleBookings = useMemo(
     () =>
       filterId === "all"
-        ? scheduleBookingBlocks
-        : scheduleBookingBlocks.filter(
+        ? calendarBookings
+        : calendarBookings.filter(
             (booking) => booking.patientId === filterId,
           ),
-    [filterId],
+    [filterId, calendarBookings],
   );
 
   const primaryLiveIn =
@@ -297,8 +481,39 @@ export function CaregiverScheduleView() {
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <ScheduleFilter selectedId={filterId} onChange={setFilterId} />
-          <AcceptingToggle checked={accepting} onChange={setAccepting} />
+          <AcceptingToggle
+            checked={accepting}
+            onChange={(next) => {
+              setAccepting(next);
+              void (async () => {
+                try {
+                  await setCaregiverAcceptingRequests({
+                    acceptingNewRequests: next,
+                  });
+                } catch (err) {
+                  setAccepting(!next);
+                  appToast.error(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not update availability",
+                  );
+                }
+              })();
+            }}
+          />
         </div>
+
+        {scheduleError ? (
+          <div
+            role="alert"
+            className="rounded-2xl border border-danger/20 bg-[#FEECEC] px-4 py-3 text-sm text-danger"
+          >
+            {scheduleError}
+          </div>
+        ) : null}
+        {scheduleLoading ? (
+          <p className="text-sm text-navy/50">Loading schedule…</p>
+        ) : null}
 
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20.5rem]">
           <section className="rounded-2xl border border-[#E8EEF5] bg-white p-4 shadow-sm sm:p-5">
@@ -358,13 +573,13 @@ export function CaregiverScheduleView() {
                 }
 
                 const dateKey = formatScheduleDateKey(date);
-                const isToday = dateKey === SCHEDULE_DEMO_TODAY;
-                const isFree = dateKey === "2026-10-14";
-                const covering = dayBookings(dateKey, filterId, scheduleBookingBlocks);
+                const isToday = dateKey === today;
+                const covering = dayBookings(dateKey, filterId, calendarBookings);
+                const isFree = covering.length === 0;
                 const startBooking = startChipForDay(
                   dateKey,
                   filterId,
-                  scheduleBookingBlocks,
+                  calendarBookings,
                 );
                 const startPatient = startBooking
                   ? patientFor(startBooking.patientId)
@@ -467,10 +682,14 @@ export function CaregiverScheduleView() {
                 <h3 className="text-sm font-bold text-navy">Weekly visits</h3>
                 <button
                   type="button"
-                  onClick={() =>
-                    appToast.message("Weekly visit editing coming soon")
-                  }
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-brand-blue hover:text-brand-blue-hover"
+                  disabled={weeklyPaused}
+                  onClick={() => setEditWeeklyOpen(true)}
+                  className={cn(
+                    "inline-flex items-center gap-1 text-xs font-semibold",
+                    weeklyPaused
+                      ? "cursor-not-allowed text-navy/35"
+                      : "text-brand-blue hover:text-brand-blue-hover",
+                  )}
                 >
                   <Pencil className="size-3.5" aria-hidden />
                   Edit
@@ -592,20 +811,60 @@ export function CaregiverScheduleView() {
         </div>
       </div>
 
+      <EditWeeklyVisitsModal
+        key={editWeeklyOpen ? "weekly-open" : "weekly-closed"}
+        open={editWeeklyOpen}
+        weeklyPaused={weeklyPaused}
+        initialRows={weeklyVisitRows}
+        onClose={() => setEditWeeklyOpen(false)}
+        onSave={(bands) => {
+          void (async () => {
+            try {
+              await replaceCaregiverAvailability({ bands });
+              await refreshSchedule();
+              setEditWeeklyOpen(false);
+              appToast.success("Weekly visit availability updated");
+            } catch (err) {
+              appToast.error(
+                err instanceof Error
+                  ? err.message
+                  : "Could not update weekly visits",
+              );
+            }
+          })();
+        }}
+      />
+
       <AddTimeOffModal
         open={addOpen}
         onClose={() => setAddOpen(false)}
-        bookings={scheduleBookingBlocks}
+        bookings={calendarBookings}
         onAdd={({ reason, startDate, endDate }) => {
-          const id = `time-off-${Date.now()}`;
-          setTimeOff((current) => [
-            { id, reason, startDate, endDate },
-            ...current,
-          ]);
-          setAddOpen(false);
-          appToast.success(
-            `Time off added · careseekers can’t book you ${formatScheduleRangeLabel(startDate, endDate)}`,
-          );
+          void (async () => {
+            try {
+              const result = await createCaregiverTimeOff({
+                startsOn: startDate,
+                endsOn: endDate,
+                reason,
+              });
+              const entry = result.timeOff;
+              const mapped: TimeOffEntry = {
+                id: entry?.id ?? `time-off-${Date.now()}`,
+                reason: entry?.reason ?? reason,
+                startDate: entry?.startsOn ?? startDate,
+                endDate: entry?.endsOn ?? endDate,
+              };
+              setTimeOff((current) => [mapped, ...current]);
+              setAddOpen(false);
+              appToast.success(
+                `Time off added · careseekers can’t book you ${formatScheduleRangeLabel(startDate, endDate)}`,
+              );
+            } catch (err) {
+              appToast.error(
+                err instanceof Error ? err.message : "Could not add time off",
+              );
+            }
+          })();
         }}
       />
     </CaregiverShell>

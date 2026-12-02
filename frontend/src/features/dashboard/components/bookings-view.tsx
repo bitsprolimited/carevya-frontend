@@ -13,8 +13,12 @@ import { CareseekerShell } from "@/features/dashboard/components/careseeker-shel
 import { CareseekerTopbar } from "@/features/dashboard/components/careseeker-topbar";
 import { BookingsContentSkeleton } from "@/features/dashboard/components/dashboard-skeleton";
 import { MessageCaregiverModal } from "@/features/dashboard/components/message-caregiver-modal";
-import { getCaregiverProfile } from "@/features/dashboard/data/caregiver-profiles";
+import {
+  fetchCaregiverProfile,
+  getCaregiverProfile,
+} from "@/features/dashboard/data/caregiver-profiles";
 import { useBookingsStore } from "@/features/dashboard/hooks/use-bookings-store";
+import type { ListBookingsQueryDto } from "@/features/bookings/services/bookings-service";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -29,6 +33,17 @@ const TIMEFRAMES = [
   "All time",
 ] as const;
 
+const TIMEFRAME_TO_PERIOD: Record<
+  (typeof TIMEFRAMES)[number],
+  NonNullable<ListBookingsQueryDto["period"]>
+> = {
+  "This week": "this_week",
+  "This month": "this_month",
+  "Last 3 months": "last_3_months",
+  "This year": "this_year",
+  "All time": "all",
+};
+
 export function BookingsView() {
   const hydrated = useHydrated();
   const loadRecipients = useCareRecipientsStore((state) => state.load);
@@ -36,8 +51,13 @@ export function BookingsView() {
 
   const router = useRouter();
   const bookings = useBookingsStore((state) => state.bookings);
-  const updateBooking = useBookingsStore((state) => state.updateBooking);
-  const removeBooking = useBookingsStore((state) => state.removeBooking);
+  const loadBookings = useBookingsStore((state) => state.load);
+  const bookingsError = useBookingsStore((state) => state.error);
+  const storeCounts = useBookingsStore((state) => state.counts);
+  const acceptBookingTime = useBookingsStore((state) => state.acceptBookingTime);
+  const cancelBookingApi = useBookingsStore((state) => state.cancelBooking);
+  const completeBookingApi = useBookingsStore((state) => state.completeBooking);
+  const agreeBookingPriceApi = useBookingsStore((state) => state.agreeBookingPrice);
 
   const [tab, setTab] = useState<TabFilter>("all");
   const [timeframe, setTimeframe] =
@@ -47,10 +67,19 @@ export function BookingsView() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messageOpen, setMessageOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [, setProfileReady] = useState(0);
   useEffect(() => {
     if (!hydrated) return;
     void loadRecipients();
   }, [hydrated, loadRecipients]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    void loadBookings({
+      tab: tab === "all" ? undefined : tab,
+      period: TIMEFRAME_TO_PERIOD[timeframe],
+    });
+  }, [hydrated, loadBookings, tab, timeframe]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -63,17 +92,22 @@ export function BookingsView() {
   const selectedRecipient =
     recipients.find((item) => item.id === recipientId) ?? recipients[0];
 
-  const counts = useMemo(
-    () => ({
+  const counts = useMemo(() => {
+    const local = {
       all: bookings.length,
       pending: bookings.filter((item) => item.status === "pending").length,
       accepted: bookings.filter(
         (item) => item.status === "accepted" || item.status === "confirmed",
       ).length,
       declined: bookings.filter((item) => item.status === "declined").length,
-    }),
-    [bookings],
-  );
+    };
+  return {
+    all: storeCounts.all ?? local.all,
+    pending: storeCounts.pending ?? local.pending,
+    accepted: storeCounts.accepted ?? local.accepted,
+    declined: storeCounts.declined ?? local.declined,
+  };
+  }, [bookings, storeCounts]);
 
   const visible = useMemo(() => {
     return bookings.filter((item) => {
@@ -89,6 +123,13 @@ export function BookingsView() {
   const selectedProfile = selected
     ? getCaregiverProfile(selected.caregiverId)
     : null;
+
+  useEffect(() => {
+    if (!selected?.caregiverId) return;
+    void fetchCaregiverProfile(selected.caregiverId).then(() =>
+      setProfileReady((value) => value + 1),
+    );
+  }, [selected?.caregiverId]);
 
   const showDeclinedNote =
     tab === "declined" ||
@@ -118,6 +159,12 @@ export function BookingsView() {
           recipientId={recipientId}
           onRecipientChange={setRecipientId}
         />
+
+        {bookingsError ? (
+          <p className="mt-4 rounded-2xl border border-danger/20 bg-[#FEECEC] px-4 py-3 text-sm text-danger">
+            {bookingsError}
+          </p>
+        ) : null}
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div
@@ -343,59 +390,51 @@ export function BookingsView() {
         }}
         onAcceptProposal={() => {
           if (!selected?.timeProposal) return;
-          const suggested = selected.timeProposal.suggestedRange;
-          updateBooking(selected.id, {
-            status: "accepted",
-            dateTimeLabel: suggested.includes("–")
-              ? `${suggested.split("–")[0]?.trim()} · 10:00 AM`
-              : suggested,
-            timeProposal: undefined,
-            timeline: [
-              {
-                id: "t1",
-                title: "Request sent",
-                detail: selected.timeline[0]?.detail ?? selected.requestedOn,
-                state: "done",
-              },
-              {
-                id: "t2",
-                title: `${selected.caregiverFirstName} accepted`,
-                detail: "Just now",
-                state: "done",
-              },
-              {
-                id: "t3",
-                title: "Agree price & confirm",
-                detail: "Price agreed in chat · Confirm soon",
-                state: "current",
-              },
-              {
-                id: "t4",
-                title: "Care starts",
-                detail: suggested,
-                state: "upcoming",
-              },
-            ],
-          });
-          appToast.success("New time accepted");
+          void (async () => {
+            try {
+              await acceptBookingTime(selected.id);
+              appToast.success("New time accepted");
+            } catch {
+              appToast.error("Could not accept the proposed time");
+            }
+          })();
         }}
         onCancel={() => {
           if (!selected) return;
-          removeBooking(selected.id);
-          setSelectedId(null);
-          appToast.message(
-            selected.status === "confirmed"
-              ? "Booking cancelled"
-              : "Request cancelled",
-          );
+          void (async () => {
+            try {
+              await cancelBookingApi(selected.id);
+              setSelectedId(null);
+              appToast.message(
+                selected.status === "confirmed"
+                  ? "Booking cancelled"
+                  : "Request cancelled",
+              );
+            } catch {
+              appToast.error("Could not cancel this booking");
+            }
+          })();
         }}
         onReport={() => appToast.message("Issue reported")}
+        onAgreePrice={async (agreedPriceKobo) => {
+          if (!selected) return;
+          try {
+            await agreeBookingPriceApi(selected.id, agreedPriceKobo);
+            appToast.success("Agreed price saved");
+          } catch {
+            appToast.error("Could not save agreed price");
+          }
+        }}
       />
 
       <CareReviewModal
         open={reviewOpen}
         onClose={() => setReviewOpen(false)}
         booking={selected}
+        onCompleteCare={async () => {
+          if (!selected) return;
+          await completeBookingApi(selected.id);
+        }}
         onSubmitted={() => appToast.success("Thanks for your review")}
       />
 
@@ -405,6 +444,7 @@ export function BookingsView() {
           onClose={() => setMessageOpen(false)}
           caregiver={selectedProfile}
           recipientId={recipientId ?? undefined}
+          bookingId={selected?.id}
         />
       ) : null}
     </CareseekerShell>

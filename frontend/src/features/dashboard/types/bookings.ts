@@ -53,6 +53,10 @@ export type Booking = {
   timeProposal?: BookingTimeProposal;
   confirmByLabel?: string;
   paymentNote?: string;
+  /** Raw agreed price in kobo when known from API */
+  agreedPriceKobo?: number;
+  /** Listed / profile price in kobo when price still needs agreement */
+  listedPriceKobo?: number;
 };
 
 export function confirmedTimeline(booking: Booking): BookingTimelineStep[] {

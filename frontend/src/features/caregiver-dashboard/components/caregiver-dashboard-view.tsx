@@ -8,16 +8,16 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
-import {
-  caregiverAppointments,
-  caregiverDashboardStats,
-  caregiverRecentBookings,
-  caregiverRecentMessages,
-  type CaregiverBookingStatus,
-} from "@/features/caregiver-dashboard/data/mock";
+import { caregiverRecentMessages, type CaregiverBookingStatus } from "@/features/caregiver-dashboard/data/mock";
+import { useCaregiverBookingsStore } from "@/features/caregiver-dashboard/hooks/use-caregiver-bookings-store";
+import { useCaregiverRequestsStore } from "@/features/caregiver-dashboard/hooks/use-caregiver-requests-store";
+import { mapEarningsSummary } from "@/features/caregiver-dashboard/lib/map-caregiver-earnings";
+import { formatNaira } from "@/features/caregiver-dashboard/lib/record-helpers";
+import { getCaregiverEarningsSummary } from "@/features/caregiver-dashboard/services/caregiver-earnings-service";
+import { listMessageThreads } from "@/features/messages/services/messages-service";
 import { cn } from "@/lib/utils";
 
 function statusStyles(status: CaregiverBookingStatus) {
@@ -96,17 +96,68 @@ function StatCard({
 
 export function CaregiverDashboardView() {
   const [searchQuery, setSearchQuery] = useState("");
+  const requestCounts = useCaregiverRequestsStore((state) => state.counts);
+  const loadRequests = useCaregiverRequestsStore((state) => state.load);
+  const bookingItems = useCaregiverBookingsStore((state) => state.items);
+  const loadBookings = useCaregiverBookingsStore((state) => state.load);
+  const [earningsLabel, setEarningsLabel] = useState("—");
+  const [unreadMessages, setUnreadMessages] = useState(0);
+
+  useEffect(() => {
+    void loadRequests({ period: "this_month" });
+    void loadBookings("all");
+    void (async () => {
+      try {
+        const [summary, threads] = await Promise.all([
+          getCaregiverEarningsSummary(),
+          listMessageThreads({ limit: 1 }),
+        ]);
+        const mapped = mapEarningsSummary(
+          summary.summary as Record<string, unknown>,
+        );
+        setEarningsLabel(formatNaira(mapped.availableToWithdraw || mapped.available));
+        setUnreadMessages(threads.totalUnread ?? 0);
+      } catch {
+        // keep placeholders
+      }
+    })();
+  }, [loadRequests, loadBookings]);
+
+  const recentBookings = useMemo(
+    () =>
+      bookingItems.slice(0, 6).map((item) => ({
+        id: item.id,
+        name: item.patientName,
+        avatarUrl: item.patientAvatarUrl,
+        careType: item.careLabel,
+        date: item.datesLabel.split("–")[0]?.trim() ?? item.datesLabel,
+        time: item.startsLabel.split("·").pop()?.trim() ?? "—",
+        price: item.agreedPriceLabel,
+        status:
+          item.listStatus === "completed"
+            ? ("successful" as const)
+            : ("pending" as const),
+      })),
+    [bookingItems],
+  );
 
   const bookings = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    if (!query) return caregiverRecentBookings;
-    return caregiverRecentBookings.filter(
+    if (!query) return recentBookings;
+    return recentBookings.filter(
       (item) =>
         item.name.toLowerCase().includes(query) ||
         item.careType.toLowerCase().includes(query) ||
         item.status.toLowerCase().includes(query),
     );
-  }, [searchQuery]);
+  }, [searchQuery, recentBookings]);
+
+  const upcomingCount = bookingItems.filter(
+    (item) => item.listStatus === "in_progress",
+  ).length;
+  const completedCount = bookingItems.filter(
+    (item) => item.listStatus === "completed",
+  ).length;
 
   return (
     <CaregiverShell>
@@ -121,25 +172,25 @@ export function CaregiverDashboardView() {
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
             label="Upcoming care"
-            value={caregiverDashboardStats.upcomingCare}
+            value={upcomingCount ? String(upcomingCount) : "0"}
             icon={CalendarDays}
             tone="rose"
           />
           <StatCard
             label="New request"
-            value={String(caregiverDashboardStats.newRequests)}
+            value={String(requestCounts.pending)}
             icon={Inbox}
             tone="blue"
           />
           <StatCard
             label="Earnings"
-            value={caregiverDashboardStats.earnings}
+            value={earningsLabel}
             icon={CreditCard}
             tone="green"
           />
           <StatCard
             label="Completed bookings"
-            value={String(caregiverDashboardStats.completedBookings)}
+            value={String(completedCount)}
             icon={ClipboardList}
             tone="purple"
           />
@@ -235,9 +286,9 @@ export function CaregiverDashboardView() {
                 </Link>
               </div>
               <ol className="space-y-4">
-                {caregiverAppointments.map((item, index) => (
+                {bookingItems.slice(0, 3).map((item, index) => (
                   <li key={item.id} className="relative flex gap-3">
-                    {index < caregiverAppointments.length - 1 ? (
+                    {index < Math.min(bookingItems.length, 3) - 1 ? (
                       <span
                         className="absolute top-7 left-[5px] h-[calc(100%-0.5rem)] w-px bg-emerald-400"
                         aria-hidden
@@ -246,12 +297,12 @@ export function CaregiverDashboardView() {
                     <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-emerald-500" />
                     <div className="min-w-0">
                       <p className="text-xs text-navy/45">
-                        {item.dateLabel} · {item.timeRange}
+                        {item.startsLabel}
                       </p>
                       <p className="mt-0.5 text-sm font-semibold text-navy">
-                        {item.clientName}
+                        {item.patientName}
                       </p>
-                      <p className="text-xs text-navy/55">{item.careType}</p>
+                      <p className="text-xs text-navy/55">{item.careLabel}</p>
                     </div>
                   </li>
                 ))}

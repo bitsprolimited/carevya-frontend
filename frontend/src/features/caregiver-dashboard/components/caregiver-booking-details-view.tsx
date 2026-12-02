@@ -4,14 +4,18 @@ import { Check, ChevronLeft, Info } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CancelCaregiverBookingModal } from "@/features/caregiver-dashboard/components/cancel-caregiver-booking-modal";
 import { CaregiverReportIssueModal } from "@/features/caregiver-dashboard/components/caregiver-report-issue-modal";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
 import { CheckInModal } from "@/features/caregiver-dashboard/components/check-in-modal";
-import { getCaregiverReportBookingOptions } from "@/features/caregiver-dashboard/data/mock-bookings";
-import { useCaregiverBookingsStore } from "@/features/caregiver-dashboard/hooks/use-caregiver-bookings-store";
+import { displayTimeToCheckInApi } from "@/features/caregiver-dashboard/lib/map-caregiver-bookings";
+import {
+  getCaregiverReportBookingOptionsFromStore,
+  useCaregiverBookingsStore,
+} from "@/features/caregiver-dashboard/hooks/use-caregiver-bookings-store";
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -40,16 +44,38 @@ export function CaregiverBookingDetailsView({
   bookingId: string;
 }) {
   const router = useRouter();
+  const items = useCaregiverBookingsStore((state) => state.items);
   const booking = useCaregiverBookingsStore((state) => state.getById(bookingId));
-  const checkedIn = useCaregiverBookingsStore(
-    (state) => state.checkedIn[bookingId],
-  );
-  const markCheckedIn = useCaregiverBookingsStore(
-    (state) => state.markCheckedIn,
-  );
+  const load = useCaregiverBookingsStore((state) => state.load);
+  const loadDetail = useCaregiverBookingsStore((state) => state.loadDetail);
+  const checkInBooking = useCaregiverBookingsStore((state) => state.checkIn);
+  const completeBooking = useCaregiverBookingsStore((state) => state.complete);
+  const cancelBooking = useCaregiverBookingsStore((state) => state.cancel);
+  const detailLoading = useCaregiverBookingsStore((state) => state.loading);
 
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [checkInSubmitting, setCheckInSubmitting] = useState(false);
+  const [actionSubmitting, setActionSubmitting] = useState(false);
+
+  useEffect(() => {
+    void load("all");
+  }, [load]);
+
+  useEffect(() => {
+    if (bookingId) void loadDetail(bookingId);
+  }, [bookingId, loadDetail]);
+
+  if (!booking && detailLoading) {
+    return (
+      <CaregiverShell>
+        <div className="flex flex-1 items-center justify-center p-8 text-sm text-navy/50">
+          Loading booking…
+        </div>
+      </CaregiverShell>
+    );
+  }
 
   if (!booking) {
     return (
@@ -68,7 +94,12 @@ export function CaregiverBookingDetailsView({
   }
 
   const firstName = booking.bookedByName.split(" ")[0];
-  const canCheckIn = booking.checkInUnlocked && !checkedIn;
+  const canCheckIn = booking.checkInUnlocked;
+  const showComplete =
+    booking.canComplete ?? booking.listStatus === "in_progress";
+  const showCancel =
+    booking.canCancel ?? booking.listStatus === "in_progress";
+  const reportOptions = getCaregiverReportBookingOptionsFromStore(items);
 
   return (
     <CaregiverShell>
@@ -233,7 +264,7 @@ export function CaregiverBookingDetailsView({
                 onClick={() => setCheckInOpen(true)}
                 className="h-11 w-full rounded-full"
               >
-                {checkedIn ? "Checked in" : "Check in on arrival"}
+                {canCheckIn ? "Check in on arrival" : "Checked in"}
               </Button>
               <Button
                 type="button"
@@ -243,6 +274,43 @@ export function CaregiverBookingDetailsView({
               >
                 Message {firstName}
               </Button>
+              {showComplete ? (
+                <Button
+                  type="button"
+                  disabled={actionSubmitting}
+                  onClick={() => {
+                    void (async () => {
+                      setActionSubmitting(true);
+                      try {
+                        await completeBooking(booking.id);
+                        appToast.success("Care marked complete");
+                      } catch (err) {
+                        appToast.error(
+                          err instanceof Error
+                            ? err.message
+                            : "Could not complete booking",
+                        );
+                      } finally {
+                        setActionSubmitting(false);
+                      }
+                    })();
+                  }}
+                  className="h-11 w-full rounded-full"
+                >
+                  Mark care complete
+                </Button>
+              ) : null}
+              {showCancel ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={actionSubmitting}
+                  onClick={() => setCancelOpen(true)}
+                  className="h-11 w-full rounded-full text-danger hover:bg-danger/5"
+                >
+                  Cancel booking
+                </Button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => setReportOpen(true)}
@@ -265,40 +333,62 @@ export function CaregiverBookingDetailsView({
         onClose={() => setCheckInOpen(false)}
         helperText={`Live-in care · ${booking.datesLabel}`}
         onConfirm={(payload) => {
-          markCheckedIn(booking.id, payload);
-          setCheckInOpen(false);
-          appToast.success("Checked in successfully");
+          void (async () => {
+            const apiTime = displayTimeToCheckInApi(payload.timeLabel);
+            if (!apiTime) {
+              appToast.error("Choose a check-in time between 7:00 and 10:00 AM.");
+              return;
+            }
+            setCheckInSubmitting(true);
+            try {
+              await checkInBooking(booking.id, {
+                date: payload.dateIso,
+                time: apiTime,
+                note: payload.note || undefined,
+              });
+              setCheckInOpen(false);
+              appToast.success("Checked in successfully");
+            } catch (err) {
+              appToast.error(
+                err instanceof Error ? err.message : "Check-in failed",
+              );
+            } finally {
+              setCheckInSubmitting(false);
+            }
+          })();
         }}
       />
 
       <CaregiverReportIssueModal
         open={reportOpen}
         onClose={() => setReportOpen(false)}
-        bookingOptions={(
-          () => {
-            const options = getCaregiverReportBookingOptions();
-            const current = options.find((item) => item.id === booking.id);
-            if (!current) {
-              return [
-                {
-                  id: booking.id,
-                  triggerLabel: `${booking.bookedByName} · ${booking.reference}`,
-                  name: booking.bookedByName,
-                  careLabel: booking.careLabel.replace(/ care$/i, ""),
-                  dateLabel:
-                    booking.startsLabel.split(" · ")[0] ?? booking.datesLabel,
-                  reference: booking.reference,
-                  avatarUrl: booking.patientAvatarUrl,
-                },
-                ...options,
-              ];
+        bookingOptions={reportOptions}
+      />
+
+      <CancelCaregiverBookingModal
+        key={cancelOpen ? `cancel-${booking.id}` : "cancel-closed"}
+        open={cancelOpen}
+        bookingReference={booking.reference}
+        onClose={() => setCancelOpen(false)}
+        onSubmit={(body) => {
+          void (async () => {
+            setActionSubmitting(true);
+            try {
+              await cancelBooking(booking.id, body);
+              setCancelOpen(false);
+              appToast.success("Booking cancelled");
+              router.push("/caregiver/bookings");
+            } catch (err) {
+              appToast.error(
+                err instanceof Error
+                  ? err.message
+                  : "Could not cancel booking",
+              );
+            } finally {
+              setActionSubmitting(false);
             }
-            return [
-              current,
-              ...options.filter((item) => item.id !== booking.id),
-            ];
-          }
-        )()}
+          })();
+        }}
       />
     </CaregiverShell>
   );

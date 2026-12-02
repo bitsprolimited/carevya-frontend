@@ -1,15 +1,10 @@
 "use client";
 
 import { Check, ChevronDown, CreditCard, Wallet } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import {
-  defaultPayoutBank,
-  nigerianBanks,
-  resolveAccountName,
-  verifiedIdAccountName,
-} from "@/features/caregiver-dashboard/data/mock-earnings";
+import { nigerianBanks } from "@/features/caregiver-dashboard/data/mock-earnings";
 import type {
   NigerianBankOption,
   PayoutAccount,
@@ -20,23 +15,26 @@ export function AddPayoutAccountModal({
   open,
   onClose,
   onContinue,
+  banks = nigerianBanks,
 }: {
   open: boolean;
   onClose: () => void;
   onContinue: (draft: Omit<PayoutAccount, "verified">) => void;
+  banks?: NigerianBankOption[];
 }) {
   const titleId = useId();
-  const [bank, setBank] = useState<NigerianBankOption>(defaultPayoutBank);
-  const [accountNumber, setAccountNumber] = useState("0123454821");
+  const bankOptions = banks.length ? banks : nigerianBanks;
+  const [bank, setBank] = useState<NigerianBankOption>(bankOptions[0]);
+  const [accountNumber, setAccountNumber] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    setBank(defaultPayoutBank);
-    setAccountNumber("0123454821");
+    setBank(bankOptions[0]);
+    setAccountNumber("");
     setMenuOpen(false);
-  }, [open]);
+  }, [open, bankOptions]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -49,13 +47,8 @@ export function AddPayoutAccountModal({
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, [menuOpen]);
 
-  const resolvedName = useMemo(
-    () => resolveAccountName(accountNumber),
-    [accountNumber],
-  );
-  const matchesId = resolvedName === verifiedIdAccountName;
-  const canContinue =
-    accountNumber.replace(/\D/g, "").length === 10 && matchesId;
+  const digits = accountNumber.replace(/\D/g, "");
+  const canContinue = digits.length === 10;
 
   return (
     <Modal
@@ -98,7 +91,7 @@ export function AddPayoutAccountModal({
                 role="listbox"
                 className="absolute z-20 mt-1.5 max-h-56 w-full overflow-y-auto rounded-xl border border-[#E8EEF5] bg-white py-1 shadow-lg"
               >
-                {nigerianBanks.map((option) => (
+                {bankOptions.map((option) => (
                   <button
                     key={option.code}
                     type="button"
@@ -149,29 +142,10 @@ export function AddPayoutAccountModal({
             </div>
           </div>
 
-          {matchesId ? (
-            <div className="flex items-start gap-2.5 rounded-xl border border-emerald/20 bg-[#ECFDF3] px-3.5 py-3 text-sm leading-relaxed text-emerald-dark">
-              <span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald text-white">
-                <Check className="size-3" strokeWidth={3} aria-hidden />
-              </span>
-              <p>
-                Account name: {resolvedName} matches your verified ID
-              </p>
-            </div>
-          ) : resolvedName ? (
-            <div className="rounded-xl border border-danger/20 bg-[#FEF2F2] px-3.5 py-3 text-sm leading-relaxed text-[#B42318]">
-              Account name: {resolvedName} does not match your verified ID (
-              {verifiedIdAccountName}).
-            </div>
-          ) : accountNumber.replace(/\D/g, "").length === 10 ? (
-            <div className="rounded-xl bg-[#F5F7FB] px-3.5 py-3 text-sm text-navy/55">
-              Could not resolve this account. Check the number and try again.
-            </div>
-          ) : (
-            <div className="rounded-xl bg-[#F5F7FB] px-3.5 py-3 text-sm text-navy/55">
-              Enter a 10-digit account number ending in 4821 for the demo match.
-            </div>
-          )}
+          <div className="rounded-xl bg-[#F5F7FB] px-3.5 py-3 text-sm text-navy/55">
+            We&apos;ll verify this account with a one-time SMS code. The account
+            name must match your verified ID.
+          </div>
         </div>
 
         <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">
@@ -187,14 +161,13 @@ export function AddPayoutAccountModal({
             type="button"
             disabled={!canContinue}
             onClick={() => {
-              if (!canContinue || !resolvedName) return;
-              const digits = accountNumber.replace(/\D/g, "");
+              if (!canContinue) return;
               onContinue({
                 bankCode: bank.code,
                 bankName: bank.name,
-                bankShortName: bank.shortName,
+                bankShortName: bank.shortName || bank.name,
                 accountNumber: digits,
-                accountName: resolvedName,
+                accountName: "—",
                 last4: digits.slice(-4),
               });
             }}

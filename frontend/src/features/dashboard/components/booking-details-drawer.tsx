@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { BookingStatusBadge } from "@/features/dashboard/components/booking-status-badge";
 import type { Booking } from "@/features/dashboard/types/bookings";
@@ -27,6 +27,7 @@ export function BookingDetailsDrawer({
   onReport,
   onReview,
   onViewAgreement,
+  onAgreePrice,
 }: {
   booking: Booking | null;
   open: boolean;
@@ -38,6 +39,7 @@ export function BookingDetailsDrawer({
   onReport: () => void;
   onReview?: () => void;
   onViewAgreement?: () => void;
+  onAgreePrice?: (agreedPriceKobo: number) => void | Promise<void>;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -53,12 +55,36 @@ export function BookingDetailsDrawer({
     };
   }, [open, onClose]);
 
+  const [priceNaira, setPriceNaira] = useState("");
+  const [agreeing, setAgreeing] = useState(false);
+
+  useEffect(() => {
+    if (!open || !booking) return;
+    const seedKobo =
+      booking.listedPriceKobo ?? booking.agreedPriceKobo ?? booking.priceAmount * 100;
+    const seedNaira = seedKobo > 0 ? Math.round(seedKobo / 100) : booking.priceAmount;
+    setPriceNaira(seedNaira > 0 ? String(seedNaira) : "");
+    setAgreeing(false);
+  }, [open, booking?.id, booking?.listedPriceKobo, booking?.agreedPriceKobo, booking?.priceAmount]);
+
+  const parsedPriceKobo = (() => {
+    const naira = Number(priceNaira.replace(/,/g, ""));
+    if (!Number.isFinite(naira) || naira <= 0) return 0;
+    return Math.round(naira * 100);
+  })();
+
   if (!open || !booking) return null;
 
   const hasProposal = Boolean(booking.timeProposal);
   const canConfirm = booking.status === "accepted";
   const canAcceptProposal = booking.status === "pending" && hasProposal;
   const isConfirmed = booking.status === "confirmed";
+  const pricePending =
+    Boolean(onAgreePrice) &&
+    !booking.agreedPriceKobo &&
+    (booking.agreedPriceLabel === "To agree in chat" ||
+      booking.status === "accepted" ||
+      booking.status === "pending");
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -253,6 +279,45 @@ export function BookingDetailsDrawer({
               </div>
               {booking.paymentNote ? (
                 <p className="mt-1.5 text-xs text-navy/55">{booking.paymentNote}</p>
+              ) : null}
+              {pricePending ? (
+                <div className="mt-3 border-t border-[#E2E8F0] pt-3">
+                  <label
+                    htmlFor="agree-price-naira"
+                    className="text-xs font-semibold text-navy"
+                  >
+                    Agree price (₦)
+                  </label>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      id="agree-price-naira"
+                      type="number"
+                      min={1}
+                      value={priceNaira}
+                      onChange={(event) => setPriceNaira(event.target.value)}
+                      className="h-10 min-w-0 flex-1 rounded-xl border border-[#D7E0EA] bg-white px-3 text-sm text-navy outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      placeholder="e.g. 185000"
+                    />
+                    <Button
+                      type="button"
+                      disabled={agreeing || parsedPriceKobo <= 0}
+                      onClick={() => {
+                        if (!onAgreePrice || parsedPriceKobo <= 0) return;
+                        void (async () => {
+                          setAgreeing(true);
+                          try {
+                            await onAgreePrice(parsedPriceKobo);
+                          } finally {
+                            setAgreeing(false);
+                          }
+                        })();
+                      }}
+                      className="h-10 shrink-0 rounded-full px-4 text-xs"
+                    >
+                      {agreeing ? "Saving…" : "Agree price"}
+                    </Button>
+                  </div>
+                </div>
               ) : null}
             </div>
           </div>

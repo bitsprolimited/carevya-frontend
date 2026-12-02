@@ -10,14 +10,18 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
 import { EditCaregiverProfileModal } from "@/features/caregiver-dashboard/components/edit-caregiver-profile-modal";
+import { formatProfileNaira } from "@/features/caregiver-dashboard/data/mock-profile";
+import { mapCaregiverPublicProfile } from "@/features/caregiver-dashboard/lib/map-caregiver-profile";
 import {
-  caregiverProfileSeed,
-  formatProfileNaira,
-} from "@/features/caregiver-dashboard/data/mock-profile";
+  getCaregiverProfile,
+  getCaregiverVerification,
+  listCaregiverQualifications,
+  updateCaregiverProfile,
+} from "@/features/caregiver-dashboard/services/caregiver-profile-service";
 import type {
   CaregiverPublicProfile,
   ProfileCredentialStatus,
@@ -75,9 +79,54 @@ function Stars({ rating }: { rating: number }) {
 }
 
 export function CaregiverProfileView() {
-  const [profile, setProfile] =
-    useState<CaregiverPublicProfile>(caregiverProfileSeed);
+  const [profile, setProfile] = useState<CaregiverPublicProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    void (async () => {
+      try {
+        const [profileRes, qualsRes, verificationRes] = await Promise.all([
+          getCaregiverProfile(),
+          listCaregiverQualifications(),
+          getCaregiverVerification(),
+        ]);
+        if (cancelled) return;
+        setProfile(
+          mapCaregiverPublicProfile(
+            profileRes.profile ?? {},
+            qualsRes.qualifications ?? [],
+            verificationRes.verification as Record<string, unknown>,
+          ),
+        );
+        setError(null);
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load profile",
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (loading || !profile) {
+    return (
+      <CaregiverShell>
+        <div className="flex flex-1 items-center justify-center p-8 text-sm text-navy/50">
+          {error ?? (loading ? "Loading profile…" : "Profile unavailable.")}
+        </div>
+      </CaregiverShell>
+    );
+  }
 
   const allVerified = profile.verification.every((item) => item.done);
 
@@ -343,9 +392,27 @@ export function CaregiverProfileView() {
         profile={profile}
         onClose={() => setEditOpen(false)}
         onSave={(next) => {
-          setProfile(next);
-          setEditOpen(false);
-          appToast.success("Profile updated");
+          void (async () => {
+            try {
+              await updateCaregiverProfile({
+                bio: next.bio,
+                languages: next.languages as never,
+                areas: next.areas,
+                specializations: next.specializations,
+                dayShift: next.rates.dayShift,
+                nightShift: next.rates.nightShift,
+                weekly: next.rates.weekly,
+                monthlyLiveIn: next.rates.monthlyLiveIn,
+              });
+              setProfile(next);
+              setEditOpen(false);
+              appToast.success("Profile updated");
+            } catch (err) {
+              appToast.error(
+                err instanceof Error ? err.message : "Could not update profile",
+              );
+            }
+          })();
         }}
       />
     </CaregiverShell>

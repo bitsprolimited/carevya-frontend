@@ -35,6 +35,7 @@ export function RequestDetailsDrawer({
   onClose,
   onAccept,
   onDecline,
+  onProposeTime,
   onMessage,
 }: {
   request: CaregiverRequest | null;
@@ -42,6 +43,7 @@ export function RequestDetailsDrawer({
   onClose: () => void;
   onAccept: () => void;
   onDecline: () => void;
+  onProposeTime?: () => void;
   onMessage: () => void;
 }) {
   useEffect(() => {
@@ -222,6 +224,16 @@ export function RequestDetailsDrawer({
             >
               Accept Request
             </Button>
+            {onProposeTime ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={onProposeTime}
+                className="h-11 w-full rounded-full"
+              >
+                Propose different time
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="secondary"

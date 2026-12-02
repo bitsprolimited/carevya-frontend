@@ -8,76 +8,22 @@ import {
   Phone,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CaregiverReportIssueModal } from "@/features/caregiver-dashboard/components/caregiver-report-issue-modal";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
-import { getCaregiverReportBookingOptions } from "@/features/caregiver-dashboard/data/mock-bookings";
+import {
+  getCaregiverReportBookingOptionsFromStore,
+  useCaregiverBookingsStore,
+} from "@/features/caregiver-dashboard/hooks/use-caregiver-bookings-store";
+import { pick, str } from "@/features/caregiver-dashboard/lib/record-helpers";
+import {
+  getSupportContact,
+  getSupportFaq,
+  type SupportFaqItem,
+} from "@/features/support/services/support-service";
 import { cn } from "@/lib/utils";
-
-const FAQS = [
-  {
-    id: "pay",
-    question: "How do careseekers pay me?",
-    answer:
-      "Careseekers pay the agreed price on CareVYA and we hold it while you provide care. Once they confirm care is complete, CareVYA keeps 10% and credits 90% to your balance. Withdrawing to your payout account is free.",
-  },
-  {
-    id: "decline",
-    question: "Can I decline or cancel a booking?",
-    answer:
-      "Yes. You can decline open requests from Requests, and cancel or update confirmed bookings from Bookings. If care has already started, contact support so we can help you close it safely.",
-  },
-  {
-    id: "verification",
-    question: "How does verification work?",
-    answer:
-      "You upload ID, proof of address, references and training during onboarding. Once checks pass, your profile shows as ID verified so families can trust who they’re booking.",
-  },
-  {
-    id: "rates",
-    question: "How do I change my rates or availability?",
-    answer:
-      "Update starting rates from Profile → Edit profile. Manage weekly hours, live-in blocks and time off from Schedule & Availability.",
-  },
-  {
-    id: "confirm",
-    question: "What if a careseeker doesn't confirm care?",
-    answer:
-      "After you mark care complete, the careseeker has a short window to confirm. If they don’t respond, funds follow CareVYA’s payout rules and you can still report an issue if something feels wrong.",
-  },
-] as const;
-
-const CONTACT_CARDS = [
-  {
-    id: "chat",
-    title: "Chat with us",
-    detail: "Replies in about 5 minutes",
-    href: "/caregiver/messages",
-    icon: MessageCircle,
-    wrap: "bg-[#EAF2FF] text-brand-blue",
-    card: "bg-[#F3F7FF] border-[#DCE8FF]",
-  },
-  {
-    id: "call",
-    title: "Call us",
-    detail: "+234 806 081 4178",
-    href: "tel:+2348060814178",
-    icon: Phone,
-    wrap: "bg-[#E9F9F1] text-emerald",
-    card: "bg-[#F1FBF5] border-[#CDEDD8]",
-  },
-  {
-    id: "email",
-    title: "Email us",
-    detail: "hello@carevya.com.ng",
-    href: "mailto:hello@carevya.com.ng",
-    icon: Mail,
-    wrap: "bg-[#FFF6E5] text-amber-700",
-    card: "bg-[#FFF9F0] border-[#F5E4C8]",
-  },
-] as const;
 
 function SupportIllustration() {
   return (
@@ -109,10 +55,91 @@ function SupportIllustration() {
 }
 
 export function CaregiverHelpSupportView() {
-  const [openFaq, setOpenFaq] = useState<string | null>("pay");
+  const [openFaq, setOpenFaq] = useState<string | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
+  const [faqs, setFaqs] = useState<SupportFaqItem[]>([]);
+  const [contactCards, setContactCards] = useState<
+    Array<{
+      id: string;
+      title: string;
+      detail: string;
+      href: string;
+      icon: typeof MessageCircle;
+      wrap: string;
+      card: string;
+    }>
+  >([]);
+  const bookingItems = useCaregiverBookingsStore((state) => state.items);
+  const loadBookings = useCaregiverBookingsStore((state) => state.load);
 
-  const bookingOptions = useMemo(() => getCaregiverReportBookingOptions(), []);
+  useEffect(() => {
+    void loadBookings("in_progress");
+  }, [loadBookings]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [faqRes, contactRes] = await Promise.all([
+          getSupportFaq({ audience: "caregiver" }),
+          getSupportContact(),
+        ]);
+        if (cancelled) return;
+        setFaqs(faqRes.faqs ?? []);
+        const cards = [
+          {
+            id: "chat",
+            title: str(pick(contactRes.chat, "title"), "Chat with us"),
+            detail: str(pick(contactRes.chat, "detail", "subtitle"), "Replies in about 5 minutes"),
+            href: str(pick(contactRes.chat, "href"), "/caregiver/messages"),
+            icon: MessageCircle,
+            wrap: "bg-[#EAF2FF] text-brand-blue",
+            card: "bg-[#F3F7FF] border-[#DCE8FF]",
+          },
+          {
+            id: "call",
+            title: str(pick(contactRes.phone, "title"), "Call us"),
+            detail: str(pick(contactRes.phone, "detail", "number"), "+234 806 081 4178"),
+            href: str(pick(contactRes.phone, "href"), "tel:+2348060814178"),
+            icon: Phone,
+            wrap: "bg-[#E9F9F1] text-emerald",
+            card: "bg-[#F1FBF5] border-[#CDEDD8]",
+          },
+          {
+            id: "email",
+            title: str(pick(contactRes.email, "title"), "Email us"),
+            detail: str(pick(contactRes.email, "detail", "address"), "hello@carevya.com.ng"),
+            href: str(pick(contactRes.email, "href"), "mailto:hello@carevya.com.ng"),
+            icon: Mail,
+            wrap: "bg-[#FFF6E5] text-amber-700",
+            card: "bg-[#FFF9F0] border-[#F5E4C8]",
+          },
+        ];
+        setContactCards(cards);
+        if (faqRes.faqs?.[0]?.id) setOpenFaq(faqRes.faqs[0].id);
+      } catch {
+        setContactCards([
+          {
+            id: "chat",
+            title: "Chat with us",
+            detail: "Replies in about 5 minutes",
+            href: "/caregiver/messages",
+            icon: MessageCircle,
+            wrap: "bg-[#EAF2FF] text-brand-blue",
+            card: "bg-[#F3F7FF] border-[#DCE8FF]",
+          },
+        ]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const bookingOptions = useMemo(
+    () => getCaregiverReportBookingOptionsFromStore(bookingItems),
+    [bookingItems],
+  );
 
   return (
     <CaregiverShell>
@@ -124,7 +151,7 @@ export function CaregiverHelpSupportView() {
         />
 
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          {CONTACT_CARDS.map((card) => {
+          {contactCards.map((card) => {
             const Icon = card.icon;
             return (
               <Link
@@ -156,17 +183,16 @@ export function CaregiverHelpSupportView() {
               Frequently asked questions
             </h2>
             <ul className="mt-4 divide-y divide-[#E8EEF5]">
-              {FAQS.map((faq) => {
-                const isOpen = openFaq === faq.id;
+              {faqs.map((faq) => {
+                const id = faq.id ?? faq.question ?? "";
+                const isOpen = openFaq === id;
                 return (
-                  <li key={faq.id}>
+                  <li key={id}>
                     <button
                       type="button"
                       aria-expanded={isOpen}
                       onClick={() =>
-                        setOpenFaq((current) =>
-                          current === faq.id ? null : faq.id,
-                        )
+                        setOpenFaq((current) => (current === id ? null : id))
                       }
                       className="flex w-full items-center justify-between gap-3 py-4 text-left"
                     >
@@ -176,7 +202,7 @@ export function CaregiverHelpSupportView() {
                           isOpen ? "text-brand-blue" : "text-navy",
                         )}
                       >
-                        {faq.question}
+                        {faq.question ?? "Question"}
                       </span>
                       <ChevronDown
                         className={cn(

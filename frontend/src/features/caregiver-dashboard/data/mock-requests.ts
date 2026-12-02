@@ -35,15 +35,6 @@ export type CaregiverRequest = {
   };
 };
 
-export const CAREGIVER_REQUEST_DECLINE_REASONS = [
-  "Pricing is too poor",
-  "Schedule conflict",
-  "Location is too far",
-  "Outside my care specialty",
-  "Personal reasons",
-  "Something else",
-] as const;
-
 export const caregiverRequestsSeed: CaregiverRequest[] = [
   {
     id: "req-1",

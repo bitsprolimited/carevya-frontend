@@ -4,7 +4,7 @@ import { ArrowRight, Check, ChevronDown, Paperclip, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import { CAREGIVER_REQUEST_DECLINE_REASONS } from "@/features/caregiver-dashboard/data/mock-requests";
+import { CAREGIVER_REQUEST_DECLINE_REASONS } from "@/features/caregiver-dashboard/lib/decline-reasons";
 import { cn } from "@/lib/utils";
 
 export function DeclineRequestModal({
@@ -25,7 +25,7 @@ export function DeclineRequestModal({
   const rootRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [reason, setReason] = useState<string>(
-    CAREGIVER_REQUEST_DECLINE_REASONS[0],
+    CAREGIVER_REQUEST_DECLINE_REASONS[0].label,
   );
   const [details, setDetails] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
@@ -34,7 +34,7 @@ export function DeclineRequestModal({
 
   useEffect(() => {
     if (!open) return;
-    setReason(CAREGIVER_REQUEST_DECLINE_REASONS[0]);
+    setReason(CAREGIVER_REQUEST_DECLINE_REASONS[0].label);
     setDetails("");
     setFileName(null);
     setSafetyConcern(false);
@@ -101,13 +101,13 @@ export function DeclineRequestModal({
             {menuOpen ? (
               <div className="absolute top-full right-0 left-0 z-20 mt-2 overflow-hidden rounded-2xl border border-[#E8EEF5] bg-white shadow-xl">
                 {CAREGIVER_REQUEST_DECLINE_REASONS.map((option) => {
-                  const selected = option === reason;
+                  const selected = option.label === reason;
                   return (
                     <button
-                      key={option}
+                      key={option.reason}
                       type="button"
                       onClick={() => {
-                        setReason(option);
+                        setReason(option.label);
                         setMenuOpen(false);
                       }}
                       className={cn(
@@ -115,7 +115,7 @@ export function DeclineRequestModal({
                         selected ? "font-semibold text-brand-blue" : "text-navy",
                       )}
                     >
-                      {option}
+                      {option.label}
                       {selected ? (
                         <Check className="size-4" strokeWidth={3} aria-hidden />
                       ) : null}

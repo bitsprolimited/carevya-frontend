@@ -3,7 +3,7 @@
 import { Star } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
 import type { CaregiverBookingListStatus } from "@/features/caregiver-dashboard/data/mock-bookings";
@@ -12,9 +12,23 @@ import { cn } from "@/lib/utils";
 
 export function CaregiverBookingsView() {
   const items = useCaregiverBookingsStore((state) => state.items);
+  const loading = useCaregiverBookingsStore((state) => state.loading);
+  const error = useCaregiverBookingsStore((state) => state.error);
+  const load = useCaregiverBookingsStore((state) => state.load);
+  const activeBookingId = useCaregiverBookingsStore(
+    (state) => state.activeBookingId,
+  );
   const [tab, setTab] = useState<CaregiverBookingListStatus>("in_progress");
 
-  const upcoming = items.find((item) => item.isUpcomingFeatured) ?? items[0];
+  useEffect(() => {
+    void load("all");
+  }, [load]);
+
+  const upcoming =
+    items.find((item) => item.id === activeBookingId) ??
+    items.find((item) => item.isUpcomingFeatured) ??
+    items.find((item) => item.listStatus === "in_progress") ??
+    items[0];
   const counts = useMemo(
     () => ({
       in_progress: items.filter((item) => item.listStatus === "in_progress")
@@ -34,6 +48,15 @@ export function CaregiverBookingsView() {
           subtitle="Confirmed care, agreed prices and history in one place."
           showSearch={false}
         />
+
+        {error ? (
+          <div
+            role="alert"
+            className="rounded-2xl border border-danger/20 bg-[#FEECEC] px-4 py-3 text-sm text-danger"
+          >
+            {error}
+          </div>
+        ) : null}
 
         {upcoming ? (
           <section className="rounded-2xl border border-[#E8EEF5] bg-white p-5 shadow-sm sm:p-6">
@@ -155,6 +178,16 @@ export function CaregiverBookingsView() {
                 </tr>
               </thead>
               <tbody>
+                {loading && rows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="px-5 py-12 text-center text-sm text-navy/50"
+                    >
+                      Loading bookings…
+                    </td>
+                  </tr>
+                ) : null}
                 {rows.map((booking) => (
                   <tr
                     key={booking.id}

@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 export function ChatThreadMenu({
   caregiverId,
   pinned,
+  profileHref,
   onPin,
   onBlock,
   onReport,
@@ -22,11 +23,17 @@ export function ChatThreadMenu({
 }: {
   caregiverId: string;
   pinned?: boolean;
+  /** Omit for default careseeker caregiver profile link; `null` hides the item. */
+  profileHref?: string | null;
   onPin: () => void;
   onBlock: () => void;
   onReport: () => void;
   onDelete: () => void;
 }) {
+  const resolvedProfileHref =
+    profileHref === undefined
+      ? `/careseeker/caregivers/${caregiverId}`
+      : profileHref;
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -81,15 +88,17 @@ export function ChatThreadMenu({
             <Pin className="size-4 text-navy/60" aria-hidden />
             {pinned ? "Unpin chat" : "Pin chat"}
           </button>
-          <Link
-            href={`/careseeker/caregivers/${caregiverId}`}
-            role="menuitem"
-            className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-navy hover:bg-surface-soft"
-            onClick={() => setOpen(false)}
-          >
-            <UserRound className="size-4 text-navy/60" aria-hidden />
-            View profile
-          </Link>
+          {resolvedProfileHref ? (
+            <Link
+              href={resolvedProfileHref}
+              role="menuitem"
+              className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-navy hover:bg-surface-soft"
+              onClick={() => setOpen(false)}
+            >
+              <UserRound className="size-4 text-navy/60" aria-hidden />
+              View profile
+            </Link>
+          ) : null}
           <button
             type="button"
             role="menuitem"

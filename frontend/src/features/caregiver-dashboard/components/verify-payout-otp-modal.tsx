@@ -9,14 +9,15 @@ import {
   OtpInput,
   OTP_LENGTH,
 } from "@/features/auth/components/otp-input";
+import { maskAccountNumber } from "@/features/caregiver-dashboard/lib/record-helpers";
 import {
-  maskAccountNumber,
-  maskedCaregiverPhone,
-  PAYOUT_OTP_CORRECT,
-  PAYOUT_OTP_EXPIRY_SECONDS,
-  PAYOUT_OTP_MAX_ATTEMPTS,
-} from "@/features/caregiver-dashboard/data/mock-earnings";
+  resendCaregiverPayoutOtp,
+  verifyCaregiverPayoutAccount,
+} from "@/features/caregiver-dashboard/services/caregiver-earnings-service";
 import type { PayoutAccount } from "@/features/caregiver-dashboard/types/earnings";
+import { ApiError } from "@/lib/api";
+
+const OTP_EXPIRY_SECONDS = 10 * 60;
 
 function formatExpiry(seconds: number): string {
   const mins = Math.floor(seconds / 60);
@@ -30,26 +31,27 @@ export function VerifyPayoutOtpModal({
   onBack,
   onClose,
   onVerified,
+  maskedPhone = "your phone",
 }: {
   open: boolean;
   draft: Omit<PayoutAccount, "verified"> | null;
   onBack: () => void;
   onClose: () => void;
   onVerified: (account: PayoutAccount) => void;
+  maskedPhone?: string;
 }) {
   const titleId = useId();
   const [otp, setOtp] = useState<string[]>([...EMPTY_OTP]);
-  const [expiresIn, setExpiresIn] = useState(PAYOUT_OTP_EXPIRY_SECONDS);
-  const [attemptsLeft, setAttemptsLeft] = useState(PAYOUT_OTP_MAX_ATTEMPTS);
+  const [expiresIn, setExpiresIn] = useState(OTP_EXPIRY_SECONDS);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
   const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
 
   useEffect(() => {
     if (!open) return;
     setOtp([...EMPTY_OTP]);
-    setExpiresIn(PAYOUT_OTP_EXPIRY_SECONDS);
-    setAttemptsLeft(PAYOUT_OTP_MAX_ATTEMPTS);
+    setExpiresIn(OTP_EXPIRY_SECONDS);
     setError("");
     setSubmitting(false);
     const timer = window.setTimeout(() => otpRefs.current[0]?.focus(), 50);
@@ -70,42 +72,43 @@ export function VerifyPayoutOtpModal({
     if (code.length !== OTP_LENGTH || submitting) return;
 
     setSubmitting(true);
-    await new Promise((resolve) => setTimeout(resolve, 350));
-
-    if (expiresIn <= 0) {
-      setError("That code has expired. Resend a new code and try again.");
-      setSubmitting(false);
-      return;
-    }
-
-    if (code !== PAYOUT_OTP_CORRECT) {
-      const nextAttempts = Math.max(0, attemptsLeft - 1);
-      setAttemptsLeft(nextAttempts);
+    setError("");
+    try {
+      await verifyCaregiverPayoutAccount({ otp: code });
+      onVerified({ ...draft, verified: true });
+    } catch (err) {
       setError(
-        nextAttempts > 0
-          ? `That code is incorrect. Check your SMS and try again. You have ${nextAttempts} attempt${nextAttempts === 1 ? "" : "s"} left.`
-          : "That code is incorrect. No attempts left — resend a new code.",
+        err instanceof ApiError
+          ? err.message
+          : "That code is incorrect. Check your SMS and try again.",
       );
+    } finally {
       setSubmitting(false);
-      return;
     }
-
-    setSubmitting(false);
-    onVerified({ ...draft, verified: true });
   }
 
-  function handleResend() {
-    setOtp([...EMPTY_OTP]);
+  async function handleResend() {
+    setResending(true);
     setError("");
-    setAttemptsLeft(PAYOUT_OTP_MAX_ATTEMPTS);
-    setExpiresIn(PAYOUT_OTP_EXPIRY_SECONDS);
-    otpRefs.current[0]?.focus();
+    try {
+      await resendCaregiverPayoutOtp();
+      setOtp([...EMPTY_OTP]);
+      setExpiresIn(OTP_EXPIRY_SECONDS);
+      otpRefs.current[0]?.focus();
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Could not resend code. Try again shortly.",
+      );
+    } finally {
+      setResending(false);
+    }
   }
 
   if (!draft) return null;
 
   const codeComplete = otp.join("").length === OTP_LENGTH;
-  const lockedOut = attemptsLeft <= 0;
 
   return (
     <Modal
@@ -127,7 +130,7 @@ export function VerifyPayoutOtpModal({
         </h2>
         <p className="mt-1.5 text-center text-sm leading-relaxed text-navy/55">
           To keep your earnings safe, we sent a 6-digit code to{" "}
-          {maskedCaregiverPhone}. Enter it to add {draft.bankShortName}{" "}
+          {maskedPhone}. Enter it to add {draft.bankShortName}{" "}
           {maskAccountNumber(draft.accountNumber)} as your payout account.
         </p>
 
@@ -156,10 +159,11 @@ export function VerifyPayoutOtpModal({
           </p>
           <button
             type="button"
-            onClick={handleResend}
-            className="font-semibold text-brand-blue hover:text-brand-blue-hover"
+            disabled={resending}
+            onClick={() => void handleResend()}
+            className="font-semibold text-brand-blue hover:text-brand-blue-hover disabled:opacity-50"
           >
-            Resend code
+            {resending ? "Sending…" : "Resend code"}
           </button>
         </div>
 
@@ -182,7 +186,7 @@ export function VerifyPayoutOtpModal({
           </Button>
           <Button
             type="button"
-            disabled={!codeComplete || submitting || lockedOut || expiresIn <= 0}
+            disabled={!codeComplete || submitting || expiresIn <= 0}
             onClick={() => void handleVerify()}
             className="h-11 flex-1 rounded-full"
           >

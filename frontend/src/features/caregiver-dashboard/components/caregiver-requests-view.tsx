@@ -3,11 +3,12 @@
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
 import { DeclineRequestModal } from "@/features/caregiver-dashboard/components/decline-request-modal";
+import { ProposeRequestTimeModal } from "@/features/caregiver-dashboard/components/propose-request-time-modal";
 import { RequestAcceptedModal } from "@/features/caregiver-dashboard/components/request-accepted-modal";
 import { RequestDetailsDrawer } from "@/features/caregiver-dashboard/components/request-details-drawer";
 import type {
@@ -51,7 +52,14 @@ function statusLabel(status: CaregiverRequestStatus) {
 export function CaregiverRequestsView() {
   const router = useRouter();
   const items = useCaregiverRequestsStore((state) => state.items);
-  const setStatus = useCaregiverRequestsStore((state) => state.setStatus);
+  const countsFromApi = useCaregiverRequestsStore((state) => state.counts);
+  const loading = useCaregiverRequestsStore((state) => state.loading);
+  const error = useCaregiverRequestsStore((state) => state.error);
+  const load = useCaregiverRequestsStore((state) => state.load);
+  const loadDetail = useCaregiverRequestsStore((state) => state.loadDetail);
+  const acceptRequest = useCaregiverRequestsStore((state) => state.accept);
+  const declineRequest = useCaregiverRequestsStore((state) => state.decline);
+  const proposeTime = useCaregiverRequestsStore((state) => state.proposeTime);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [tab, setTab] = useState<StatusTab>("all");
@@ -67,15 +75,21 @@ export function CaregiverRequestsView() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [acceptedOpen, setAcceptedOpen] = useState(false);
   const [declineOpen, setDeclineOpen] = useState(false);
+  const [proposeOpen, setProposeOpen] = useState(false);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [period, setPeriod] = useState<
+    "all" | "this_week" | "this_month" | "last_3_months" | "this_year"
+  >("this_month");
 
-  const counts = useMemo(() => {
-    return {
-      all: items.length,
-      pending: items.filter((item) => item.status === "pending").length,
-      accepted: items.filter((item) => item.status === "accepted").length,
-      declined: items.filter((item) => item.status === "declined").length,
-    };
-  }, [items]);
+  useEffect(() => {
+    void load({
+      tab: tab === "all" ? undefined : tab,
+      careType,
+      period: period === "all" ? "all" : period,
+    });
+  }, [load, tab, careType, period]);
+
+  const counts = countsFromApi;
 
   const filtered = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -102,33 +116,59 @@ export function CaregiverRequestsView() {
 
   const selected = items.find((item) => item.id === selectedId) ?? null;
 
-  function openRequest(id: string) {
-    setSelectedId(id);
-    setDrawerOpen(true);
+  const openRequest = useCallback(
+    (id: string) => {
+      setSelectedId(id);
+      setDrawerOpen(true);
+      void loadDetail(id);
+    },
+    [loadDetail],
+  );
+
+  async function handleAccept() {
+    if (!selectedId || actionLoading) return;
+    setActionLoading(true);
+    try {
+      await acceptRequest(selectedId);
+      setDrawerOpen(false);
+      setAcceptedOpen(true);
+    } catch (err) {
+      appToast.error(
+        err instanceof Error ? err.message : "Could not accept this request",
+      );
+    } finally {
+      setActionLoading(false);
+    }
   }
 
-  function handleAccept() {
-    if (!selectedId) return;
-    setStatus(selectedId, "accepted");
-    setDrawerOpen(false);
-    setAcceptedOpen(true);
-  }
-
-  function handleDeclineSubmit(payload: {
+  async function handleDeclineSubmit(payload: {
     reason: string;
     details: string;
     safetyConcern: boolean;
     fileName: string | null;
   }) {
-    if (!selectedId) return;
-    setStatus(selectedId, "declined");
-    setDeclineOpen(false);
-    setDrawerOpen(false);
-    appToast.success(
-      payload.safetyConcern
-        ? "Request declined and flagged as a safety concern"
-        : `Request declined · ${payload.reason}`,
-    );
+    if (!selectedId || actionLoading) return;
+    setActionLoading(true);
+    try {
+      await declineRequest(selectedId, {
+        reasonLabel: payload.reason,
+        details: payload.details || undefined,
+        isSafetyConcern: payload.safetyConcern,
+      });
+      setDeclineOpen(false);
+      setDrawerOpen(false);
+      appToast.success(
+        payload.safetyConcern
+          ? "Request declined and flagged as a safety concern"
+          : `Request declined · ${payload.reason}`,
+      );
+    } catch (err) {
+      appToast.error(
+        err instanceof Error ? err.message : "Could not decline this request",
+      );
+    } finally {
+      setActionLoading(false);
+    }
   }
 
   const tabs: { id: StatusTab; label: string; count: number }[] = [
@@ -150,6 +190,15 @@ export function CaregiverRequestsView() {
             setPage(1);
           }}
         />
+
+        {error ? (
+          <div
+            role="alert"
+            className="rounded-2xl border border-danger/20 bg-[#FEECEC] px-4 py-3 text-sm text-danger"
+          >
+            {error}
+          </div>
+        ) : null}
 
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-4 border-b border-[#E8EEF5]">
@@ -221,12 +270,20 @@ export function CaregiverRequestsView() {
 
             <label className="relative">
               <select
-                defaultValue="this_month"
+                value={period}
+                onChange={(event) => {
+                  setPeriod(
+                    event.target.value as typeof period,
+                  );
+                  setPage(1);
+                }}
                 className="h-10 appearance-none rounded-full border border-[#D7DEE8] bg-white py-2 pr-9 pl-3.5 text-sm text-navy outline-none"
               >
+                <option value="this_week">This week</option>
                 <option value="this_month">This month</option>
-                <option value="last_month">Last month</option>
-                <option value="all_time">All time</option>
+                <option value="last_3_months">Last 3 months</option>
+                <option value="this_year">This year</option>
+                <option value="all">All time</option>
               </select>
               <ChevronDown className="pointer-events-none absolute top-1/2 right-3 size-3.5 -translate-y-1/2 text-navy/40" />
             </label>
@@ -248,7 +305,16 @@ export function CaregiverRequestsView() {
                 </tr>
               </thead>
               <tbody>
-                {pageItems.length === 0 ? (
+                {loading ? (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="px-5 py-12 text-center text-sm text-navy/50"
+                    >
+                      Loading requests…
+                    </td>
+                  </tr>
+                ) : pageItems.length === 0 ? (
                   <tr>
                     <td
                       colSpan={7}
@@ -377,6 +443,7 @@ export function CaregiverRequestsView() {
         onClose={() => setDrawerOpen(false)}
         onAccept={handleAccept}
         onDecline={() => setDeclineOpen(true)}
+        onProposeTime={() => setProposeOpen(true)}
         onMessage={() => {
           setDrawerOpen(false);
           router.push("/caregiver/messages");
@@ -400,6 +467,37 @@ export function CaregiverRequestsView() {
         open={declineOpen}
         onClose={() => setDeclineOpen(false)}
         onSubmit={handleDeclineSubmit}
+      />
+
+      <ProposeRequestTimeModal
+        key={proposeOpen ? `propose-${selectedId ?? "none"}` : "propose-closed"}
+        open={proposeOpen}
+        onClose={() => setProposeOpen(false)}
+        onSubmit={(body) => {
+          if (!selectedId || actionLoading) return;
+          void (async () => {
+            setActionLoading(true);
+            try {
+              await proposeTime(selectedId, body);
+              setProposeOpen(false);
+              setDrawerOpen(false);
+              appToast.success("New time proposed to the careseeker");
+              await load({
+                tab: tab === "all" ? undefined : tab,
+                careType,
+                period: period === "all" ? "all" : period,
+              });
+            } catch (err) {
+              appToast.error(
+                err instanceof Error
+                  ? err.message
+                  : "Could not propose a new time",
+              );
+            } finally {
+              setActionLoading(false);
+            }
+          })();
+        }}
       />
     </CaregiverShell>
   );

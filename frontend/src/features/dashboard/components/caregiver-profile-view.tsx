@@ -11,13 +11,15 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { BookCaregiverModal } from "@/features/dashboard/components/book-caregiver-modal";
 import { CareseekerShell } from "@/features/dashboard/components/careseeker-shell";
 import { CareseekerTopbar } from "@/features/dashboard/components/careseeker-topbar";
 import { MessageCaregiverModal } from "@/features/dashboard/components/message-caregiver-modal";
-import { getCaregiverProfile } from "@/features/dashboard/data/caregiver-profiles";
+import { fetchCaregiverProfile } from "@/features/dashboard/data/caregiver-profiles";
+import { saveCaregiver, unsaveCaregiver } from "@/features/caregivers/services/caregivers-service";
+import { appToast } from "@/lib/toast";
 import type {
   AvailabilitySlot,
   CaregiverProfile,
@@ -74,11 +76,49 @@ function Card({
 }
 
 export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
-  const loaded = getCaregiverProfile(caregiverId);
-  const [saved, setSaved] = useState(Boolean(loaded?.saved));
+  const [profile, setProfile] = useState<CaregiverProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saved, setSaved] = useState(false);
   const [messageOpen, setMessageOpen] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
-  const profile = loaded;
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      setLoading(true);
+      const loaded = await fetchCaregiverProfile(caregiverId);
+      if (cancelled) return;
+      setProfile(loaded);
+      setSaved(Boolean(loaded?.saved));
+      setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [caregiverId]);
+
+  async function toggleSaved() {
+    if (!profile) return;
+    const nextSaved = !saved;
+    setSaved(nextSaved);
+    try {
+      if (nextSaved) await saveCaregiver(profile.id);
+      else await unsaveCaregiver(profile.id);
+    } catch {
+      setSaved(!nextSaved);
+      appToast.error("Could not update saved status");
+    }
+  }
+
+  if (loading) {
+    return (
+      <CareseekerShell>
+        <div className="flex flex-1 items-center justify-center px-6 py-16 text-sm text-navy/55">
+          Loading profile…
+        </div>
+      </CareseekerShell>
+    );
+  }
 
   if (!profile) {
     return (
@@ -176,7 +216,7 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
                     <button
                       type="button"
                       aria-label={saved ? "Remove from saved" : "Save caregiver"}
-                      onClick={() => setSaved((value) => !value)}
+                      onClick={() => void toggleSaved()}
                       className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-[#E8EEF5] bg-white text-navy hover:bg-surface-soft"
                     >
                       <Heart
