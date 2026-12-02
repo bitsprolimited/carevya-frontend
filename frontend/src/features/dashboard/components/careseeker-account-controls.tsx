@@ -109,7 +109,7 @@ export function CareseekerAccountControls({
                   {displayFullName}
                 </span>
                 <span className="block truncate text-[0.6875rem] text-navy/45">
-                  Careseeker
+                  Family
                 </span>
               </span>
             ) : null}

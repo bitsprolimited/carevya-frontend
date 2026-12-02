@@ -53,7 +53,8 @@ import {
 import { useNigeriaLocations } from "@/features/waitlist/hooks/use-nigeria-locations";
 import { uploadFile } from "@/features/uploads/services/upload-service";
 import { ApiError } from "@/lib/api";
-import { signOut, useSession } from "@/lib/auth-client";
+import { signOutUser } from "@/features/auth/services/auth-service";
+import { useSession } from "@/lib/auth-client";
 import { assets } from "@/lib/assets";
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -581,9 +582,10 @@ export function CaregiverOnboardingWizard() {
 
   async function handleSaveAndLogout() {
     appToast.message("Progress saved. Pick up where you left off any time.");
-    await signOut();
+    await signOutUser();
     resetStore();
     router.push("/get-started");
+    router.refresh();
   }
 
   const onSaveAndLogout = () => {

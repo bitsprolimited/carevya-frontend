@@ -17,7 +17,7 @@ import {
   type ContactPreferenceMethod,
   type UpdateNotificationSettingsDto,
 } from "@/features/settings/services/settings-service";
-import { signOut } from "@/lib/auth-client";
+import { signOutUser } from "@/features/auth/services/auth-service";
 import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
 import { AccountSecuritySection } from "@/features/dashboard/components/account-security-section";
@@ -459,8 +459,9 @@ export function SettingsView() {
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
         onDeleted={async () => {
-          await signOut();
+          await signOutUser();
           router.push("/");
+          router.refresh();
         }}
       />
 

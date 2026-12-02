@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import { signOut } from "@/lib/auth-client";
+import { signOutUser } from "@/features/auth/services/auth-service";
+import { appToast } from "@/lib/toast";
 
 export function LogoutConfirmModal({
   open,
@@ -20,9 +21,14 @@ export function LogoutConfirmModal({
   async function handleLogout() {
     setLoading(true);
     try {
-      await signOut();
+      const result = await signOutUser();
+      if (!result.success) {
+        appToast.error(result.message);
+        return;
+      }
       onClose();
-      router.push("/home");
+      router.push("/get-started");
+      router.refresh();
     } finally {
       setLoading(false);
     }
@@ -45,6 +51,7 @@ export function LogoutConfirmModal({
             type="button"
             variant="secondary"
             onClick={onClose}
+            disabled={loading}
             className="h-11 flex-1 rounded-full"
           >
             Cancel

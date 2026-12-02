@@ -405,6 +405,17 @@ export async function changePassword(input: {
   return { success: true, message: "Password updated." };
 }
 
+/** POST /api/auth/sign-out */
+export async function signOutUser(): Promise<AuthResult> {
+  const { error } = await authClient.signOut();
+
+  if (error) {
+    return failure(error, "We couldn't log you out.");
+  }
+
+  return { success: true, message: "Signed out." };
+}
+
 /** POST /api/auth/delete-user */
 export async function deleteUserAccount(input?: {
   password?: string;

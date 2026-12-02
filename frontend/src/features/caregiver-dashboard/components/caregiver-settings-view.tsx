@@ -16,7 +16,7 @@ import {
   updateNotificationSettings,
   updatePrivacySettings,
 } from "@/features/settings/services/settings-service";
-import { signOut } from "@/lib/auth-client";
+import { signOutUser } from "@/features/auth/services/auth-service";
 import { appToast } from "@/lib/toast";
 
 type Channel = "inApp" | "email" | "sms";
@@ -298,8 +298,9 @@ export function CaregiverSettingsView() {
         onClose={() => setDeleteOpen(false)}
         onDeleted={async () => {
           appToast.success("Account deleted");
-          await signOut();
+          await signOutUser();
           router.push("/");
+          router.refresh();
         }}
       />
     </CaregiverShell>
