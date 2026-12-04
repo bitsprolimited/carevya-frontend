@@ -234,7 +234,7 @@ export function DateField({
       <button
         type="button"
         onClick={openPicker}
-        className="inline-flex shrink-0 text-navy/40 transition-colors hover:text-brand-blue"
+        className="inline-flex shrink-0 text-navy/55 transition-colors hover:text-brand-blue"
         aria-label="Open date picker"
       >
         <Calendar className="size-4" aria-hidden />
@@ -247,8 +247,9 @@ export function DateField({
         max={max}
         min={min}
         onChange={(event) => onChange(event.target.value)}
+        onClick={openPicker}
         aria-invalid={invalid}
-        className="min-w-0 flex-1 bg-transparent text-sm text-navy outline-none"
+        className="min-w-0 flex-1 bg-transparent text-sm text-navy outline-none [-webkit-appearance:none] [&::-webkit-calendar-picker-indicator]:pointer-events-none [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:opacity-0"
         autoComplete="bday"
       />
     </div>
@@ -278,16 +279,22 @@ export function SelectField({
         onChange={(event) => onChange(event.target.value)}
         aria-invalid={invalid}
         className={cn(
-          "h-12 w-full appearance-none rounded-full border bg-white px-4 pr-10 text-sm outline-none focus:ring-2",
+          "h-12 w-full appearance-none rounded-full border bg-white px-4 pr-10 text-sm text-navy outline-none focus:ring-2",
           invalid
             ? "border-red-400 focus:border-red-500 focus:ring-red-200/70"
             : "border-[#D7DEE8] focus:border-brand-blue focus:ring-brand-blue/20",
-          value ? "text-navy" : "text-navy/35",
+          !value && "text-navy/35",
         )}
       >
-        <option value="">{placeholder}</option>
+        <option value="" style={{ color: "#0b1f3a", backgroundColor: "#fff" }}>
+          {placeholder}
+        </option>
         {options.map((option) => (
-          <option key={option.value} value={option.value}>
+          <option
+            key={option.value}
+            value={option.value}
+            style={{ color: "#0b1f3a", backgroundColor: "#fff" }}
+          >
             {option.label}
           </option>
         ))}
