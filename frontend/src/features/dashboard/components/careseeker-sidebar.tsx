@@ -139,7 +139,7 @@ export function CareseekerSidebar({
             </nav>
           </div>
 
-          <div className="mt-auto rounded-2xl bg-navy px-4 py-4 text-white">
+          {/* <div className="mt-auto rounded-2xl bg-navy px-4 py-4 text-white">
             <p className="text-sm font-semibold">Still need help?</p>
             <p className="mt-1 text-xs leading-relaxed text-white/70">
               Talk to a CareVYA team member any time, day or night (24/7).
@@ -151,7 +151,7 @@ export function CareseekerSidebar({
             >
               Contact Support
             </Link>
-          </div>
+          </div> */}
         </div>
 
         <div className="border-t border-[#E8EEF5] px-3 py-3">

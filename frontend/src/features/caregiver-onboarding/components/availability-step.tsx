@@ -104,6 +104,9 @@ export function AvailabilityStep({
 
   function setMode(next: CaregiverAvailabilityMode) {
     patchDraft({ availabilityMode: next });
+    // Clear mode-specific errors so Full time isn't blocked by
+    // leftover "pick a time" validation from Part time / Flexible.
+    setErrors({});
   }
 
   function updateFlexibleDay(

@@ -152,6 +152,15 @@ export function VerificationStep({
     setComposerOpen(true);
   }
 
+  /** Save the open composer, or open a blank one if nothing is being edited. */
+  async function handleAddReference() {
+    if (showComposer) {
+      await saveReference();
+      return;
+    }
+    openNewReference();
+  }
+
   function startEdit(reference: CaregiverReference) {
     setEditingId(reference.id);
     setForm({
@@ -252,7 +261,9 @@ export function VerificationStep({
       }
       await refreshReferences();
       appToast.success(editingId ? "Reference updated" : "Reference saved");
+      setErrors((current) => ({ ...current, references: undefined }));
       resetComposer();
+      // Keep the composer open so the next reference can be added immediately.
       setComposerOpen(true);
     } catch (err) {
       setReferenceError(
@@ -535,11 +546,15 @@ export function VerificationStep({
           <button
             type="button"
             disabled={referenceBusy}
-            onClick={openNewReference}
+            onClick={() => void handleAddReference()}
             className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-brand-blue hover:underline disabled:opacity-50"
           >
             <Plus className="size-4" aria-hidden />
-            Add reference
+            {referenceBusy
+              ? "Saving…"
+              : showComposer
+                ? "Add reference"
+                : "Add another reference"}
           </button>
         ) : null}
         {errors.references ? (
