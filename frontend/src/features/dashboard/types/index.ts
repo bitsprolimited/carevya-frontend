@@ -103,7 +103,7 @@ export const SORT_OPTIONS: { value: CaregiverSort; label: string }[] = [
 export const defaultDashboardFilters = (
   recipientId: string | null = null,
 ): DashboardFilters => ({
-  categories: ["non_clinical", "personal_specialized"],
+  categories: [],
   arrangements: [],
   recipientId,
   sort: "recommended",

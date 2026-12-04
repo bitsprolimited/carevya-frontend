@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgeCheck, ChevronRight } from "lucide-react";
+import { BadgeCheck, ChevronDown, ChevronRight } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
@@ -27,55 +27,75 @@ export function DashboardRightPanel({
   weekDays?: readonly WeekDay[];
 }) {
   const [addOpen, setAddOpen] = useState(false);
+  const [caringForOpen, setCaringForOpen] = useState(true);
 
   return (
     <aside className="flex w-full shrink-0 flex-col gap-4">
       <section className="rounded-2xl border border-[#E8EEF5] bg-white p-3.5 shadow-sm sm:p-4">
-        <h2 className="text-sm font-bold text-navy">Caring for</h2>
-        {recipients.length === 0 ? (
-          <p className="mt-3 text-sm text-navy/55">
-            No care recipients yet. Add someone to get started.
-          </p>
-        ) : null}
-        <ul className="mt-3 space-y-2">
-          {recipients.map((recipient) => (
-            <li key={recipient.id}>
-              <Link
-                href={`/careseeker/recipients/${recipient.id}`}
-                className="flex items-center gap-3 rounded-xl px-1 py-1.5 transition-colors hover:bg-surface-soft"
-              >
-                <span className="relative size-10 shrink-0 overflow-hidden rounded-full bg-surface-soft">
-                  <Image
-                    src={recipient.avatarUrl}
-                    alt=""
-                    fill
-                    sizes="40px"
-                    className="object-cover"
-                  />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-navy">
-                    {recipient.fullName}
-                  </span>
-                  <span className="block truncate text-xs text-navy/50">
-                    {recipient.relationship}, {recipient.age} · {recipient.area}
-                  </span>
-                </span>
-                <ChevronRight
-                  className="size-4 shrink-0 text-navy/35"
-                  aria-hidden
-                />
-              </Link>
-            </li>
-          ))}
-        </ul>
         <button
           type="button"
-          onClick={() => setAddOpen(true)}
-          className="mt-3 inline-flex text-sm font-semibold text-brand-blue hover:text-brand-blue-hover"
+          onClick={() => setCaringForOpen((open) => !open)}
+          aria-expanded={caringForOpen}
+          className="flex w-full items-center justify-between gap-2 text-left"
         >
-          + Add a Care Recipient
+          <h2 className="text-sm font-bold text-navy">Caring for</h2>
+          <ChevronDown
+            className={cn(
+              "size-4 shrink-0 text-navy/45 transition-transform duration-200",
+              caringForOpen && "rotate-180",
+            )}
+            aria-hidden
+          />
         </button>
+        {caringForOpen ? (
+          <>
+            {recipients.length === 0 ? (
+              <p className="mt-3 text-sm text-navy/55">
+                No care recipients yet. Add someone to get started.
+              </p>
+            ) : null}
+            <ul className="mt-3 space-y-2">
+              {recipients.map((recipient) => (
+                <li key={recipient.id}>
+                  <Link
+                    href={`/careseeker/recipients/${recipient.id}`}
+                    className="flex items-center gap-3 rounded-xl px-1 py-1.5 transition-colors hover:bg-surface-soft"
+                  >
+                    <span className="relative size-10 shrink-0 overflow-hidden rounded-full bg-surface-soft">
+                      <Image
+                        src={recipient.avatarUrl}
+                        alt=""
+                        fill
+                        sizes="40px"
+                        className="object-cover"
+                      />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-navy">
+                        {recipient.fullName}
+                      </span>
+                      <span className="block truncate text-xs text-navy/50">
+                        {recipient.relationship}, {recipient.age} ·{" "}
+                        {recipient.area}
+                      </span>
+                    </span>
+                    <ChevronRight
+                      className="size-4 shrink-0 text-navy/35"
+                      aria-hidden
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              className="mt-3 inline-flex text-sm font-semibold text-brand-blue hover:text-brand-blue-hover"
+            >
+              + Add a Care Recipient
+            </button>
+          </>
+        ) : null}
       </section>
 
       <section className="rounded-2xl border border-[#E8EEF5] bg-white p-3.5 shadow-sm sm:p-4">
