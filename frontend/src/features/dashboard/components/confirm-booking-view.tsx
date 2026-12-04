@@ -10,21 +10,54 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { BookingStatusBadge } from "@/features/dashboard/components/booking-status-badge";
 import { CareseekerShell } from "@/features/dashboard/components/careseeker-shell";
 import { CareseekerTopbar } from "@/features/dashboard/components/careseeker-topbar";
 import { useBookingsStore } from "@/features/dashboard/hooks/use-bookings-store";
+import { appToast } from "@/lib/toast";
 import { assets } from "@/lib/assets";
-import { cn } from "@/lib/utils";
 
 export function ConfirmBookingView({ bookingId }: { bookingId: string }) {
   const router = useRouter();
-  const booking = useBookingsStore((state) => state.getById(bookingId));
+  const cachedBooking = useBookingsStore((state) => state.getById(bookingId));
+  const ensureBooking = useBookingsStore((state) => state.ensureBooking);
   const confirmBooking = useBookingsStore((state) => state.confirmBooking);
   const [understood, setUnderstood] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [loading, setLoading] = useState(!cachedBooking);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      if (cachedBooking) {
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      const loaded = await ensureBooking(bookingId);
+      if (!cancelled) setLoading(false);
+      if (!loaded && !cancelled) {
+        appToast.error("Booking not found");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [cachedBooking, bookingId, ensureBooking]);
+
+  const booking = useBookingsStore((state) => state.getById(bookingId));
+
+  if (loading) {
+    return (
+      <CareseekerShell>
+        <div className="flex flex-1 items-center justify-center px-6 py-16 text-sm text-navy/55">
+          Loading booking…
+        </div>
+      </CareseekerShell>
+    );
+  }
 
   if (!booking) {
     return (
@@ -45,10 +78,14 @@ export function ConfirmBookingView({ bookingId }: { bookingId: string }) {
   async function handleConfirm() {
     if (!understood) return;
     setSubmitting(true);
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    confirmBooking(bookingId);
-    setSubmitting(false);
-    router.push(`/careseeker/bookings/${bookingId}/confirmed`);
+    try {
+      await confirmBooking(bookingId);
+      router.push(`/careseeker/bookings/${bookingId}/confirmed`);
+    } catch {
+      appToast.error("Could not confirm booking. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -149,131 +186,76 @@ export function ConfirmBookingView({ bookingId }: { bookingId: string }) {
                     CareVYA does not handle payments or take fees. You settle
                     with {booking.caregiverFirstName} the way you agreed.
                   </p>
-                  <ul className="mt-3 space-y-1.5 text-sm text-navy/70">
-                    <li className="flex items-start gap-2">
-                      <Check
-                        className="mt-0.5 size-4 shrink-0 text-emerald"
-                        aria-hidden
-                      />
-                      Pay in cash or by bank transfer.
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <Check
-                        className="mt-0.5 size-4 shrink-0 text-emerald"
-                        aria-hidden
-                      />
-                      Agree on payment timing in chat.
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <Check
-                        className="mt-0.5 size-4 shrink-0 text-emerald"
-                        aria-hidden
-                      />
-                      CareVYA will never ask for card or bank details.
-                    </li>
-                  </ul>
                 </div>
               </div>
-
-              <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-2xl bg-[#F3F6FB] px-4 py-3">
-                <input
-                  type="checkbox"
-                  checked={understood}
-                  onChange={(event) => setUnderstood(event.target.checked)}
-                  className="mt-0.5 size-4 rounded border-[#D7E0EA] text-brand-blue focus:ring-brand-blue"
-                />
-                <span className="text-sm leading-relaxed text-navy">
-                  I understand that payment is settled directly between me and{" "}
-                  {booking.caregiverFirstName}, as we agreed.
-                </span>
-              </label>
             </section>
           </div>
 
-          <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
+          <aside className="space-y-4">
             <section className="rounded-2xl border border-[#E8EEF5] bg-white p-5 shadow-sm">
-              <div className="flex items-start gap-3">
-                <span className="relative size-12 shrink-0 overflow-hidden rounded-full bg-surface-soft">
-                  <Image
-                    src={booking.avatarUrl}
-                    alt=""
-                    fill
-                    sizes="48px"
-                    className="object-cover object-top"
-                  />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-bold text-navy">{booking.caregiverName}</p>
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="text-base font-bold text-navy">Booking summary</h3>
+                <BookingStatusBadge status={booking.status} />
+              </div>
+              <dl className="mt-4 space-y-3 text-sm">
+                <div>
+                  <dt className="text-navy/55">Caregiver</dt>
+                  <dd className="mt-0.5 flex items-center gap-1.5 font-semibold text-navy">
+                    {booking.caregiverName}
                     {booking.verified ? (
                       <BadgeCheck
                         className="size-4 fill-emerald text-white"
                         aria-label="Verified"
                       />
                     ) : null}
-                  </div>
-                  <div className="mt-1">
-                    <BookingStatusBadge status={booking.status} />
-                  </div>
-                </div>
-              </div>
-
-              <dl className="mt-4 space-y-2.5 text-sm">
-                <div className="flex justify-between gap-3">
-                  <dt className="text-navy/55">Care</dt>
-                  <dd className="text-right font-medium text-navy">
-                    {booking.careCategoryLabel}
                   </dd>
                 </div>
-                <div className="flex justify-between gap-3">
+                <div>
                   <dt className="text-navy/55">Schedule</dt>
-                  <dd className="text-right font-medium text-navy">
+                  <dd className="mt-0.5 font-semibold text-navy">
                     {booking.scheduleLabel}
                   </dd>
                 </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-navy/55">Dates</dt>
-                  <dd className="text-right font-medium text-navy">
-                    {booking.datesShortLabel}
+                <div>
+                  <dt className="text-navy/55">Starts</dt>
+                  <dd className="mt-0.5 font-semibold text-navy">
+                    {booking.careStartsLabel}
                   </dd>
                 </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-navy/55">Duration</dt>
-                  <dd className="text-right font-medium text-navy">
-                    {booking.durationLabel}
+                <div>
+                  <dt className="text-navy/55">Reference</dt>
+                  <dd className="mt-0.5 font-mono text-xs text-navy/70">
+                    {booking.reference}
                   </dd>
                 </div>
               </dl>
+            </section>
 
-              <div className="mt-4 border-t border-[#E8EEF5] pt-4">
-                <p className="text-sm text-navy/55">Agreed price</p>
-                <p className="mt-1 text-2xl font-bold tracking-tight text-navy">
-                  {booking.agreedPriceLabel}
-                </p>
-              </div>
-
+            <section className="rounded-2xl border border-[#E8EEF5] bg-[#F8FAFC] p-5">
+              <label className="flex cursor-pointer items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={understood}
+                  onChange={(event) => setUnderstood(event.target.checked)}
+                  className="mt-1 size-4 rounded border-[#D7E0EA] text-brand-blue focus:ring-brand-blue"
+                />
+                <span className="text-sm leading-relaxed text-navy/70">
+                  <ShieldCheck
+                    className="mb-1 inline size-4 text-brand-blue"
+                    aria-hidden
+                  />{" "}
+                  I understand I&apos;ll pay {booking.caregiverFirstName}{" "}
+                  directly and CareVYA does not process payments.
+                </span>
+              </label>
               <Button
                 type="button"
-                onClick={() => void handleConfirm()}
                 disabled={!understood || submitting}
-                className="mt-5 h-11 w-full rounded-full"
+                onClick={() => void handleConfirm()}
+                className="mt-4 h-11 w-full rounded-full"
               >
-                {submitting ? "Confirming..." : "Confirm booking →"}
+                {submitting ? "Confirming…" : "Confirm booking →"}
               </Button>
-
-              <p
-                className={cn(
-                  "mt-3 flex items-start gap-2 rounded-xl bg-[#E9F9F1] px-3 py-2.5 text-xs leading-relaxed text-navy/75",
-                )}
-              >
-                <ShieldCheck
-                  className="mt-0.5 size-3.5 shrink-0 text-emerald"
-                  aria-hidden
-                />
-                CareVYA doesn&apos;t take payments. Pay{" "}
-                {booking.caregiverFirstName} directly, the way you agreed in
-                chat.
-              </p>
             </section>
           </aside>
         </div>

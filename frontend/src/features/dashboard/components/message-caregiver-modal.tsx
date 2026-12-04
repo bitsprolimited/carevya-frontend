@@ -8,21 +8,30 @@ import { Modal } from "@/components/ui/modal";
 import { Toggle } from "@/components/ui/toggle";
 import { useCareRecipientsStore } from "@/features/care-recipients/hooks/use-care-recipients-store";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { getBookingThread } from "@/features/bookings/services/bookings-service";
 import { buildCaregiverMessageDraft } from "@/features/dashboard/lib/message-draft";
 import type { CaregiverProfile } from "@/features/dashboard/types/caregiver-profile";
+import {
+  listMessageThreads,
+  requestThreadCall,
+  sendThreadMessage,
+} from "@/features/messages/services/messages-service";
 import { useSession } from "@/lib/auth-client";
+import { appToast } from "@/lib/toast";
 
 export function MessageCaregiverModal({
   open,
   onClose,
   caregiver,
   recipientId: recipientIdProp,
+  bookingId,
   onSent,
 }: {
   open: boolean;
   onClose: () => void;
   caregiver: CaregiverProfile;
   recipientId?: string;
+  bookingId?: string;
   onSent?: () => void;
 }) {
   const hydrated = useHydrated();
@@ -52,13 +61,56 @@ export function MessageCaregiverModal({
     setRequestCall(false);
   }, [open, caregiver, recipient, seekerName]);
 
+  async function resolveThreadId(): Promise<string | null> {
+    if (bookingId) {
+      try {
+        const linked = await getBookingThread(bookingId);
+        return linked.threadId;
+      } catch {
+        return null;
+      }
+    }
+    try {
+      const listed = await listMessageThreads({ limit: 100 });
+      const match = (listed.threads ?? []).find((thread) => {
+        const participant = thread.participant as Record<string, unknown> | null;
+        const participantId = String(
+          participant?.id ?? participant?.caregiverId ?? "",
+        );
+        return participantId === caregiver.id;
+      });
+      return match?.id ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   async function handleSend() {
-    if (!message.trim()) return;
+    const body = message.trim();
+    if (!body) return;
     setSending(true);
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    setSending(false);
-    onSent?.();
-    onClose();
+    try {
+      const threadId = await resolveThreadId();
+      if (!threadId) {
+        appToast.error(
+          "No chat thread yet. Book this caregiver or open Messages first.",
+        );
+        return;
+      }
+      await sendThreadMessage(threadId, { body });
+      if (requestCall) {
+        await requestThreadCall(threadId, {
+          note: `Call request for ${recipient?.fullName ?? "care recipient"}`,
+        });
+      }
+      onSent?.();
+      onClose();
+      appToast.success("Message sent");
+    } catch {
+      appToast.error("Could not send message");
+    } finally {
+      setSending(false);
+    }
   }
 
   return (

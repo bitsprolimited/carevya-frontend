@@ -16,7 +16,15 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useCareRecipientsStore } from "@/features/care-recipients/hooks/use-care-recipients-store";
 import { useHydrated } from "@/hooks/use-hydrated";
+import {
+  createBooking,
+  type BookingArrangement,
+  type BookingCareType,
+  type BookingStartTime,
+} from "@/features/bookings/services/bookings-service";
+import { useBookingsStore } from "@/features/dashboard/hooks/use-bookings-store";
 import type { CaregiverProfile } from "@/features/dashboard/types/caregiver-profile";
+import { appToast } from "@/lib/toast";
 import { assets } from "@/lib/assets";
 import { cn } from "@/lib/utils";
 
@@ -54,12 +62,34 @@ const START_TIMES = [
   "9:00 AM",
   "9:30 AM",
   "10:00 AM",
-  "12:00 PM",
-  "2:00 PM",
-  "6:00 PM",
 ] as const;
 
 type Frequency = (typeof FREQUENCY_OPTIONS)[number];
+
+const CARE_TYPE_TO_API: Record<string, BookingCareType> = {
+  "Non-clinical care": "non_clinical",
+  "Personal & specialized care": "personal_specialized",
+  "Clinical care": "clinical",
+};
+
+const FREQUENCY_TO_API: Record<Frequency, BookingArrangement> = {
+  "Live-in": "live_in",
+  "Full day": "full_day",
+  "Part-time": "part_time",
+  Overnight: "overnight",
+  "Weekends only": "weekends_only",
+};
+
+const TIME_TO_API: Record<string, BookingStartTime> = {
+  "7:00 AM": "07:00",
+  "7:30 AM": "07:30",
+  "8:00 AM": "08:00",
+  "8:30 AM": "08:30",
+  "9:00 AM": "09:00",
+  "9:30 AM": "09:30",
+  "10:00 AM": "10:00",
+};
+
 type OpenMenu = "careType" | "date" | "time" | null;
 
 function formatNaira(amount: number) {
@@ -167,6 +197,7 @@ export function BookCaregiverModal({
   const loadRecipients = useCareRecipientsStore((state) => state.load);
   const recipientsLoaded = useCareRecipientsStore((state) => state.loaded);
   const recipients = useCareRecipientsStore((state) => state.items);
+  const loadBookings = useBookingsStore((state) => state.load);
 
   const titleId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -250,10 +281,25 @@ export function BookCaregiverModal({
   }, [calendarMonth]);
 
   async function handleSubmit() {
+    if (!recipientId) return;
     setSubmitting(true);
-    await new Promise((resolve) => setTimeout(resolve, 450));
-    setSubmitting(false);
-    setStep("success");
+    try {
+      await createBooking({
+        caregiverId: caregiver.id,
+        recipientId,
+        careType: CARE_TYPE_TO_API[careType] ?? "non_clinical",
+        startDate,
+        startTime: TIME_TO_API[startTime] ?? "08:00",
+        arrangement: FREQUENCY_TO_API[frequency],
+        agreedPrice: pricing.amount * 100,
+      });
+      await loadBookings();
+      setStep("success");
+    } catch {
+      appToast.error("Could not send booking request. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   function handleClose() {

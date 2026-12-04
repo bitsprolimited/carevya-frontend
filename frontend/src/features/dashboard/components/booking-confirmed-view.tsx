@@ -3,20 +3,54 @@
 import { CalendarCheck, Check } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CareseekerShell } from "@/features/dashboard/components/careseeker-shell";
 import { CareseekerTopbar } from "@/features/dashboard/components/careseeker-topbar";
 import { MessageCaregiverModal } from "@/features/dashboard/components/message-caregiver-modal";
-import { getCaregiverProfile } from "@/features/dashboard/data/caregiver-profiles";
+import {
+  fetchCaregiverProfile,
+  getCaregiverProfile,
+} from "@/features/dashboard/data/caregiver-profiles";
 import { useBookingsStore } from "@/features/dashboard/hooks/use-bookings-store";
 
 export function BookingConfirmedView({ bookingId }: { bookingId: string }) {
   const booking = useBookingsStore((state) => state.getById(bookingId));
+  const ensureBooking = useBookingsStore((state) => state.ensureBooking);
   const [messageOpen, setMessageOpen] = useState(false);
+  const [loading, setLoading] = useState(!booking);
+  const [profileReady, setProfileReady] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const resolved =
+        booking ?? (await ensureBooking(bookingId));
+      if (!cancelled) setLoading(false);
+      if (resolved?.caregiverId) {
+        await fetchCaregiverProfile(resolved.caregiverId);
+        if (!cancelled) setProfileReady((value) => value + 1);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [booking, bookingId, ensureBooking]);
+
   const profile = booking
     ? getCaregiverProfile(booking.caregiverId)
     : null;
+  void profileReady;
+
+  if (loading) {
+    return (
+      <CareseekerShell>
+        <div className="flex flex-1 items-center justify-center px-6 py-16 text-sm text-navy/55">
+          Loading booking…
+        </div>
+      </CareseekerShell>
+    );
+  }
 
   if (!booking) {
     return (
@@ -119,6 +153,7 @@ export function BookingConfirmedView({ bookingId }: { bookingId: string }) {
           open={messageOpen}
           onClose={() => setMessageOpen(false)}
           caregiver={profile}
+          bookingId={booking.id}
         />
       ) : null}
     </CareseekerShell>
