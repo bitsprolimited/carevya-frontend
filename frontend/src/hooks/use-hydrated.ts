@@ -1,12 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
-/** True only after mount — use to avoid SSR/client markup mismatches. */
+function subscribe() {
+  return () => {};
+}
+
+/**
+ * False during SSR and the hydration pass. After that, client navigations
+ * read as hydrated immediately so returning pages skip the loading skeleton.
+ */
 export function useHydrated() {
-  const [hydrated, setHydrated] = useState(false);
-  useEffect(() => {
-    setHydrated(true);
-  }, []);
-  return hydrated;
+  return useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
 }

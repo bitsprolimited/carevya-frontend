@@ -7,6 +7,7 @@ import {
 } from "@/features/care-recipients/services/care-recipients-service";
 import type { CareRecipient } from "@/features/dashboard/types";
 import { assets } from "@/lib/assets";
+import { isCacheFresh } from "@/lib/page-cache";
 
 function ageFromDob(dob?: string | null): number {
   if (!dob) return 0;
@@ -58,6 +59,7 @@ type CareRecipientsState = {
   loading: boolean;
   error: string | null;
   loaded: boolean;
+  loadedAt: number | null;
   selectedId: string | null;
   load: () => Promise<void>;
   setSelectedId: (id: string | null) => void;
@@ -70,10 +72,12 @@ export const useCareRecipientsStore = create<CareRecipientsState>((set, get) => 
   loading: false,
   error: null,
   loaded: false,
+  loadedAt: null,
   selectedId: null,
   setSelectedId: (id) => set({ selectedId: id }),
   load: async () => {
     if (get().loading) return;
+    if (get().loaded && isCacheFresh(get().loadedAt)) return;
     set({ loading: true, error: null });
     try {
       const result = await listCareRecipients();
@@ -89,12 +93,14 @@ export const useCareRecipientsStore = create<CareRecipientsState>((set, get) => 
         selectedId,
         loading: false,
         loaded: true,
+        loadedAt: Date.now(),
         error: null,
       });
     } catch (err) {
       set({
         loading: false,
         loaded: true,
+        loadedAt: Date.now(),
         error: err instanceof Error ? err.message : "Failed to load recipients",
         items: [],
         raw: [],
@@ -103,7 +109,7 @@ export const useCareRecipientsStore = create<CareRecipientsState>((set, get) => 
     }
   },
   refresh: async () => {
-    set({ loaded: false });
+    set({ loaded: false, loadedAt: null });
     await get().load();
   },
 }));

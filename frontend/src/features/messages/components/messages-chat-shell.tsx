@@ -33,8 +33,26 @@ import {
 } from "@/features/messages/services/messages-service";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useSession } from "@/lib/auth-client";
+import { isCacheFresh } from "@/lib/page-cache";
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+
+type MessagesPageCache = {
+  at: number;
+  key: string;
+  threads: MessageThread[];
+  activeId: string | null;
+};
+
+const messagesPageCache = new Map<string, MessagesPageCache>();
+
+function messagesCacheKey(
+  variant: MessagesViewerRole,
+  filter: "all" | "unread",
+  query: string,
+) {
+  return `${variant}:${filter}:${query.trim()}`;
+}
 
 export type MessagesChatShellProps = {
   variant: MessagesViewerRole;
@@ -65,15 +83,24 @@ export function MessagesChatShell({
     [currentUserId, variant],
   );
 
-  const [threads, setThreads] = useState<MessageThread[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(initialThreadId);
+  const cachedMessages = messagesPageCache.get(
+    messagesCacheKey(variant, "all", ""),
+  );
+  const [threads, setThreads] = useState<MessageThread[]>(
+    () => cachedMessages?.threads ?? [],
+  );
+  const [activeId, setActiveId] = useState<string | null>(
+    () => initialThreadId ?? cachedMessages?.activeId ?? null,
+  );
   const [mobilePane, setMobilePane] = useState<"list" | "chat">(
     initialThreadId ? "chat" : "list",
   );
   const [listFilter, setListFilter] = useState<"all" | "unread">("all");
   const [listQuery, setListQuery] = useState("");
   const [draft, setDraft] = useState("");
-  const [loading, setLoading] = useState(!initialEmpty);
+  const [loading, setLoading] = useState(
+    () => !initialEmpty && !cachedMessages,
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [threadIdFromUrl, setThreadIdFromUrl] = useState(initialThreadId);
@@ -92,7 +119,21 @@ export function MessagesChatShell({
       setLoading(false);
       return;
     }
-    setLoading(true);
+    const cacheKey = messagesCacheKey(variant, listFilter, listQuery);
+    const cached = messagesPageCache.get(cacheKey);
+    if (cached && isCacheFresh(cached.at)) {
+      setThreads(cached.threads);
+      setActiveId((current) => {
+        const preferred = initialThreadId ?? current ?? cached.activeId;
+        if (preferred && cached.threads.some((thread) => thread.id === preferred)) {
+          return preferred;
+        }
+        return cached.threads[0]?.id ?? null;
+      });
+      setLoading(false);
+      return;
+    }
+    if (!cached) setLoading(true);
     setLoadError(null);
     try {
       const result = await listMessageThreads({
@@ -103,12 +144,21 @@ export function MessagesChatShell({
         mapThreadListItem(item, variant),
       );
       setThreads(mapped);
+      let nextActive: string | null = null;
       setActiveId((current) => {
         const preferred = initialThreadId ?? current;
         if (preferred && mapped.some((thread) => thread.id === preferred)) {
+          nextActive = preferred;
           return preferred;
         }
-        return mapped[0]?.id ?? null;
+        nextActive = mapped[0]?.id ?? null;
+        return nextActive;
+      });
+      messagesPageCache.set(cacheKey, {
+        at: Date.now(),
+        key: cacheKey,
+        threads: mapped,
+        activeId: nextActive,
       });
     } catch {
       setThreads([]);

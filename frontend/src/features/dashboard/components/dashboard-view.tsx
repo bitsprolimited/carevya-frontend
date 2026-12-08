@@ -39,6 +39,7 @@ import {
 } from "@/features/dashboard/types";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useSession } from "@/lib/auth-client";
+import { isCacheFresh } from "@/lib/page-cache";
 import { cn } from "@/lib/utils";
 
 function firstNameFrom(name: string | undefined | null): string {
@@ -53,6 +54,17 @@ const QUICK_CHIPS: { value: CareCategory | "live_in"; label: string }[] = [
   { value: "live_in", label: "Live-in" },
 ];
 
+type DashboardPageCache = {
+  at: number;
+  recipientId: string | null;
+  stats: typeof EMPTY_DASHBOARD_STATS;
+  appointments: ReturnType<typeof mapAppointments>;
+  weekDays: ReadonlyArray<{ label: string; day: number }>;
+  caregivers: Caregiver[];
+};
+
+let dashboardPageCache: DashboardPageCache | null = null;
+
 export function DashboardView() {
   const hydrated = useHydrated();
   const { data: session } = useSession();
@@ -64,24 +76,35 @@ export function DashboardView() {
   );
 
   const [selectedRecipientId, setSelectedRecipientId] = useState<string | null>(
-    null,
+    () =>
+      dashboardPageCache?.recipientId ??
+      useCareRecipientsStore.getState().selectedId,
   );
   const [filters, setFilters] = useState<DashboardFilters>(() =>
-    defaultDashboardFilters(null),
+    defaultDashboardFilters(
+      dashboardPageCache?.recipientId ??
+        useCareRecipientsStore.getState().selectedId,
+    ),
   );
   const [liveInChip, setLiveInChip] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedDay, setSelectedDay] = useState(0);
-  const [caregivers, setCaregivers] = useState<Caregiver[]>([]);
-  const [stats, setStats] = useState(EMPTY_DASHBOARD_STATS);
+  const [caregivers, setCaregivers] = useState<Caregiver[]>(
+    () => dashboardPageCache?.caregivers ?? [],
+  );
+  const [stats, setStats] = useState(
+    () => dashboardPageCache?.stats ?? EMPTY_DASHBOARD_STATS,
+  );
   const [appointments, setAppointments] = useState<
     ReturnType<typeof mapAppointments>
-  >([]);
+  >(() => dashboardPageCache?.appointments ?? []);
   const [weekDays, setWeekDays] = useState<
     ReadonlyArray<{ label: string; day: number }>
-  >([]);
-  const [initialLoading, setInitialLoading] = useState(true);
+  >(() => dashboardPageCache?.weekDays ?? []);
+  const [initialLoading, setInitialLoading] = useState(
+    () => !dashboardPageCache,
+  );
 
   useEffect(() => {
     if (!hydrated) return;
@@ -96,9 +119,18 @@ export function DashboardView() {
 
   useEffect(() => {
     if (!hydrated) return;
+    const recipientId = selectedRecipientId ?? recipients[0]?.id ?? null;
+    if (
+      dashboardPageCache &&
+      dashboardPageCache.recipientId === recipientId &&
+      isCacheFresh(dashboardPageCache.at)
+    ) {
+      setInitialLoading(false);
+      return;
+    }
+    if (!dashboardPageCache) setInitialLoading(true);
     let cancelled = false;
     void (async () => {
-      const recipientId = selectedRecipientId ?? recipients[0]?.id;
       try {
         const [home, appts, recommended] = await Promise.all([
           getDashboardHome().catch(() => null),
@@ -108,19 +140,26 @@ export function DashboardView() {
             : Promise.resolve(null),
         ]);
         if (cancelled) return;
-        setStats(home ? mapHomeStats(home) ?? EMPTY_DASHBOARD_STATS : EMPTY_DASHBOARD_STATS);
-        if (appts) {
-          setAppointments(mapAppointments(appts));
-          setWeekDays(mapWeekDays(appts) ?? []);
-        } else {
-          setAppointments([]);
-          setWeekDays([]);
-        }
-        setCaregivers(
-          recommended
-            ? mapRecommendedCaregivers(recommended, recipientId ?? "")
-            : [],
-        );
+        const nextStats = home
+          ? (mapHomeStats(home) ?? EMPTY_DASHBOARD_STATS)
+          : EMPTY_DASHBOARD_STATS;
+        const nextAppointments = appts ? mapAppointments(appts) : [];
+        const nextWeekDays = appts ? (mapWeekDays(appts) ?? []) : [];
+        const nextCaregivers = recommended
+          ? mapRecommendedCaregivers(recommended, recipientId ?? "")
+          : [];
+        setStats(nextStats);
+        setAppointments(nextAppointments);
+        setWeekDays(nextWeekDays);
+        setCaregivers(nextCaregivers);
+        dashboardPageCache = {
+          at: Date.now(),
+          recipientId,
+          stats: nextStats,
+          appointments: nextAppointments,
+          weekDays: nextWeekDays,
+          caregivers: nextCaregivers,
+        };
       } catch {
         if (cancelled) return;
         setStats(EMPTY_DASHBOARD_STATS);
@@ -209,6 +248,7 @@ export function DashboardView() {
 
   function selectRecipient(id: string) {
     setSelectedRecipientId(id);
+    useCareRecipientsStore.getState().setSelectedId(id);
     setFilters((current) => ({ ...current, recipientId: id }));
   }
 

@@ -17,6 +17,7 @@ import {
   updatePrivacySettings,
 } from "@/features/settings/services/settings-service";
 import { signOutUser } from "@/features/auth/services/auth-service";
+import { isCacheFresh } from "@/lib/page-cache";
 import { appToast } from "@/lib/toast";
 
 type Channel = "inApp" | "email" | "sms";
@@ -47,43 +48,62 @@ const DEFAULT_CHANNELS: ChannelTogglesDto = {
   whatsapp: false,
 };
 
+let settingsPageCache: {
+  at: number;
+  rows: NotificationRow[];
+  shareAfterRequest: boolean;
+} | null = null;
+
 export function CaregiverSettingsView() {
   const router = useRouter();
   const [rows, setRows] = useState<NotificationRow[]>(
-    ROW_META.map((row) => ({
-      id: row.id,
-      label: row.label,
-      channels: { ...DEFAULT_CHANNELS, inApp: true },
-    })),
+    () =>
+      settingsPageCache?.rows ??
+      ROW_META.map((row) => ({
+        id: row.id,
+        label: row.label,
+        channels: { ...DEFAULT_CHANNELS, inApp: true },
+      })),
   );
-  const [shareAfterRequest, setShareAfterRequest] = useState(true);
+  const [shareAfterRequest, setShareAfterRequest] = useState(
+    () => settingsPageCache?.shareAfterRequest ?? true,
+  );
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !settingsPageCache);
 
   useEffect(() => {
+    if (settingsPageCache && isCacheFresh(settingsPageCache.at)) {
+      setRows(settingsPageCache.rows);
+      setShareAfterRequest(settingsPageCache.shareAfterRequest);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     void (async () => {
       try {
         const data = await getSettings();
         if (cancelled) return;
         const notifications = data.notifications ?? {};
-        setRows(
-          ROW_META.map((row) => ({
-            id: row.id,
-            label: row.label,
-            channels: {
-              ...DEFAULT_CHANNELS,
-              ...(notifications[row.apiKey as string] as
-                | ChannelTogglesDto
-                | undefined),
-            },
-          })),
+        const nextRows = ROW_META.map((row) => ({
+          id: row.id,
+          label: row.label,
+          channels: {
+            ...DEFAULT_CHANNELS,
+            ...(notifications[row.apiKey as string] as
+              | ChannelTogglesDto
+              | undefined),
+          },
+        }));
+        const nextShare = Boolean(
+          data.privacy?.shareHealthDetailsAfterRequest ?? shareAfterRequest,
         );
-        setShareAfterRequest(
-          Boolean(
-            data.privacy?.shareHealthDetailsAfterRequest ?? shareAfterRequest,
-          ),
-        );
+        setRows(nextRows);
+        setShareAfterRequest(nextShare);
+        settingsPageCache = {
+          at: Date.now(),
+          rows: nextRows,
+          shareAfterRequest: nextShare,
+        };
       } catch {
         // keep defaults
       } finally {
@@ -122,6 +142,9 @@ export function CaregiverSettingsView() {
           : row,
       );
       void persistNotifications(next);
+      if (settingsPageCache) {
+        settingsPageCache = { ...settingsPageCache, at: Date.now(), rows: next };
+      }
       return next;
     });
   }
@@ -194,6 +217,13 @@ export function CaregiverSettingsView() {
                 checked={shareAfterRequest}
                 onChange={(next) => {
                   setShareAfterRequest(next);
+                  if (settingsPageCache) {
+                    settingsPageCache = {
+                      ...settingsPageCache,
+                      at: Date.now(),
+                      shareAfterRequest: next,
+                    };
+                  }
                   void updatePrivacySettings({
                     shareHealthDetailsAfterRequest: next,
                   }).catch((err) =>

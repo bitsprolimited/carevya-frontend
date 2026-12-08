@@ -8,8 +8,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef } from "react";
-import type { CaregiverNotification } from "@/features/caregiver-dashboard/data/mock";
 import { useCaregiverNotificationsStore } from "@/features/caregiver-dashboard/hooks/use-caregiver-notifications-store";
+import type { CaregiverNotification } from "@/features/caregiver-dashboard/types/notifications";
 import { cn } from "@/lib/utils";
 
 function NotificationIcon({
@@ -33,6 +33,10 @@ function NotificationIcon({
     withdrawal: {
       wrap: "bg-[#FEECEC] text-danger",
       Icon: Wallet,
+    },
+    message: {
+      wrap: "bg-[#EAF2FF] text-brand-blue",
+      Icon: MessageSquare,
     },
   }[type];
 
@@ -58,11 +62,18 @@ export function CaregiverNotificationsDropdown({
   const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const items = useCaregiverNotificationsStore((state) => state.items);
+  const loading = useCaregiverNotificationsStore((state) => state.loading);
+  const load = useCaregiverNotificationsStore((state) => state.load);
   const markAllRead = useCaregiverNotificationsStore(
     (state) => state.markAllRead,
   );
   const markRead = useCaregiverNotificationsStore((state) => state.markRead);
   const unreadCount = items.filter((item) => item.unread).length;
+
+  useEffect(() => {
+    if (!open) return;
+    void load();
+  }, [open, load]);
 
   useEffect(() => {
     if (!open) return;
@@ -105,37 +116,47 @@ export function CaregiverNotificationsDropdown({
       </div>
 
       <ul className="max-h-[22rem] overflow-y-auto py-1">
-        {items.map((item) => (
-          <li key={item.id}>
-            <Link
-              href={item.href}
-              onClick={() => {
-                markRead(item.id);
-                onClose();
-              }}
-              className="flex items-start gap-3 px-4 py-3 transition-colors hover:bg-[#F8FAFC]"
-            >
-              <NotificationIcon type={item.type} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-navy">
-                  {item.title}
-                </span>
-                <span className="mt-0.5 block text-xs leading-relaxed text-navy/60">
-                  {item.body}
-                </span>
-                <span className="mt-1 block text-[0.6875rem] text-navy/40">
-                  {item.timeLabel}
-                </span>
-              </span>
-              {item.unread ? (
-                <span
-                  className="mt-1.5 size-2 shrink-0 rounded-full bg-brand-blue"
-                  aria-label="Unread"
-                />
-              ) : null}
-            </Link>
+        {loading && items.length === 0 ? (
+          <li className="px-4 py-8 text-center text-sm text-navy/50">
+            Loading notifications…
           </li>
-        ))}
+        ) : items.length === 0 ? (
+          <li className="px-4 py-8 text-center text-sm text-navy/50">
+            No notifications yet.
+          </li>
+        ) : (
+          items.map((item) => (
+            <li key={item.id}>
+              <Link
+                href={item.href}
+                onClick={() => {
+                  markRead(item.id);
+                  onClose();
+                }}
+                className="flex items-start gap-3 px-4 py-3 transition-colors hover:bg-[#F8FAFC]"
+              >
+                <NotificationIcon type={item.type} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-navy">
+                    {item.title}
+                  </span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-navy/60">
+                    {item.body}
+                  </span>
+                  <span className="mt-1 block text-[0.6875rem] text-navy/40">
+                    {item.timeLabel}
+                  </span>
+                </span>
+                {item.unread ? (
+                  <span
+                    className="mt-1.5 size-2 shrink-0 rounded-full bg-brand-blue"
+                    aria-label="Unread"
+                  />
+                ) : null}
+              </Link>
+            </li>
+          ))
+        )}
       </ul>
 
       <div className="border-t border-[#E8EEF5] px-4 py-3 text-center">
