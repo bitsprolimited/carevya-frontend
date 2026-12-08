@@ -249,7 +249,7 @@ export function DateField({
         onChange={(event) => onChange(event.target.value)}
         onClick={openPicker}
         aria-invalid={invalid}
-        className="min-w-0 flex-1 bg-transparent text-sm text-navy outline-none [-webkit-appearance:none] [&::-webkit-calendar-picker-indicator]:pointer-events-none [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:opacity-0"
+        className="min-w-0 flex-1 bg-transparent text-sm text-navy outline-none [-webkit-appearance:none] [&::-webkit-calendar-picker-indicator]:hidden"
         autoComplete="bday"
       />
     </div>
