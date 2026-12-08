@@ -197,7 +197,7 @@ export function BookCaregiverModal({
   const loadRecipients = useCareRecipientsStore((state) => state.load);
   const recipientsLoaded = useCareRecipientsStore((state) => state.loaded);
   const recipients = useCareRecipientsStore((state) => state.items);
-  const loadBookings = useBookingsStore((state) => state.load);
+  const refreshBookings = useBookingsStore((state) => state.refresh);
 
   const titleId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -293,7 +293,7 @@ export function BookCaregiverModal({
         arrangement: FREQUENCY_TO_API[frequency],
         agreedPrice: pricing.amount * 100,
       });
-      await loadBookings();
+      await refreshBookings();
       setStep("success");
     } catch {
       appToast.error("Could not send booking request. Please try again.");

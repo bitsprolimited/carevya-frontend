@@ -1,5 +1,7 @@
 import { WaitlistModal } from "@/features/waitlist/components/waitlist-modal";
 
+export const revalidate = 60;
+
 export default function MarketingLayout({
   children,
 }: Readonly<{

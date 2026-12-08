@@ -23,6 +23,9 @@ const inter = Inter({
   display: "swap",
 });
 
+/** Cache route shells for 60s so returning visits can reuse the last render. */
+export const revalidate = 60;
+
 export const metadata: Metadata = {
   title: {
     default: "CareVYA — Find trusted care, closer to home",

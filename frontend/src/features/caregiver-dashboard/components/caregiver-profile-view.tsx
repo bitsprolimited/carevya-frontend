@@ -26,8 +26,12 @@ import type {
   CaregiverPublicProfile,
   ProfileCredentialStatus,
 } from "@/features/caregiver-dashboard/types/profile";
+import { isCacheFresh } from "@/lib/page-cache";
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+
+let caregiverProfileCache: { at: number; profile: CaregiverPublicProfile } | null =
+  null;
 
 const CREDENTIAL_STATUS_LABEL: Record<ProfileCredentialStatus, string> = {
   licence_checked: "Licence checked",
@@ -79,14 +83,21 @@ function Stars({ rating }: { rating: number }) {
 }
 
 export function CaregiverProfileView() {
-  const [profile, setProfile] = useState<CaregiverPublicProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<CaregiverPublicProfile | null>(
+    () => caregiverProfileCache?.profile ?? null,
+  );
+  const [loading, setLoading] = useState(() => !caregiverProfileCache);
   const [error, setError] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
 
   useEffect(() => {
+    if (caregiverProfileCache && isCacheFresh(caregiverProfileCache.at)) {
+      setProfile(caregiverProfileCache.profile);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
-    setLoading(true);
+    if (!caregiverProfileCache) setLoading(true);
     void (async () => {
       try {
         const [profileRes, qualsRes, verificationRes] = await Promise.all([
@@ -95,13 +106,13 @@ export function CaregiverProfileView() {
           getCaregiverVerification(),
         ]);
         if (cancelled) return;
-        setProfile(
-          mapCaregiverPublicProfile(
-            profileRes.profile ?? {},
-            qualsRes.qualifications ?? [],
-            verificationRes.verification as Record<string, unknown>,
-          ),
+        const nextProfile = mapCaregiverPublicProfile(
+          profileRes.profile ?? {},
+          qualsRes.qualifications ?? [],
+          verificationRes.verification as Record<string, unknown>,
         );
+        setProfile(nextProfile);
+        caregiverProfileCache = { at: Date.now(), profile: nextProfile };
         setError(null);
       } catch (err) {
         if (!cancelled) {
@@ -405,6 +416,7 @@ export function CaregiverProfileView() {
                 monthlyLiveIn: next.rates.monthlyLiveIn,
               });
               setProfile(next);
+              caregiverProfileCache = { at: Date.now(), profile: next };
               setEditOpen(false);
               appToast.success("Profile updated");
             } catch (err) {

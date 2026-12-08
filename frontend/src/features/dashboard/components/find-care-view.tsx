@@ -31,11 +31,35 @@ import {
 } from "@/features/dashboard/types";
 import type { Booking } from "@/features/dashboard/types/bookings";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { isCacheFresh } from "@/lib/page-cache";
 import { cn } from "@/lib/utils";
 
 type FindCareTab = "all" | "saved" | "booked" | "contacted";
 
 const FIND_CARE_PAGE_SIZE = 12;
+
+type FindCarePageCache = {
+  at: number;
+  key: string;
+  catalog: Caregiver[];
+  counts: {
+    all: number;
+    saved: number;
+    booked: number;
+    contacted: number;
+  };
+};
+
+let findCarePageCache: FindCarePageCache | null = null;
+
+function findCareCacheKey(
+  recipientId: string | null,
+  tab: FindCareTab,
+  page: number,
+  filters: DashboardFilters,
+) {
+  return JSON.stringify({ recipientId, tab, page, filters });
+}
 
 export function FindCareView() {
   const hydrated = useHydrated();
@@ -44,19 +68,26 @@ export function FindCareView() {
 
   const bookings = useBookingsStore((state) => state.bookings);
   const loadBookings = useBookingsStore((state) => state.load);
-  const [catalog, setCatalog] = useState<Caregiver[]>([]);
-  const [catalogCounts, setCatalogCounts] = useState({
-    all: 0,
-    saved: 0,
-    booked: 0,
-    contacted: 0,
-  });
+  const [catalog, setCatalog] = useState<Caregiver[]>(
+    () => findCarePageCache?.catalog ?? [],
+  );
+  const [catalogCounts, setCatalogCounts] = useState(
+    () =>
+      findCarePageCache?.counts ?? {
+        all: 0,
+        saved: 0,
+        booked: 0,
+        contacted: 0,
+      },
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<FindCareTab>("all");
   const [page, setPage] = useState(1);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [recipientId, setRecipientId] = useState<string | null>(null);
+  const [recipientId, setRecipientId] = useState<string | null>(
+    () => useCareRecipientsStore.getState().selectedId,
+  );
   const [filters, setFilters] = useState<DashboardFilters>(() => ({
     ...defaultDashboardFilters(null),
     categories: [],
@@ -64,7 +95,9 @@ export function FindCareView() {
   }));
   const [messageBooking, setMessageBooking] = useState<Booking | null>(null);
   const [, setMessageProfileReady] = useState(0);
-  const [initialLoading, setInitialLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(
+    () => !findCarePageCache,
+  );
 
   useEffect(() => {
     if (!hydrated) return;
@@ -82,6 +115,17 @@ export function FindCareView() {
 
   useEffect(() => {
     if (!hydrated) return;
+    const cacheKey = findCareCacheKey(recipientId, tab, page, filters);
+    if (
+      findCarePageCache &&
+      findCarePageCache.key === cacheKey &&
+      isCacheFresh(findCarePageCache.at)
+    ) {
+      setCatalog(findCarePageCache.catalog);
+      setCatalogCounts(findCarePageCache.counts);
+      setInitialLoading(false);
+      return;
+    }
     let cancelled = false;
     void (async () => {
       if (!recipientId) {
@@ -90,7 +134,7 @@ export function FindCareView() {
         return;
       }
       setLoadError(null);
-      setInitialLoading(true);
+      if (!findCarePageCache) setInitialLoading(true);
       try {
         const query = dashboardFiltersToQuery(filters, tab, page);
         const listed = await listCaregivers(query);
@@ -105,8 +149,7 @@ export function FindCareView() {
           }
         }
         if (cancelled) return;
-        setCatalog(nextCatalog);
-        setCatalogCounts({
+        const nextCounts = {
           all: listed.counts?.all ?? nextCatalog.length,
           saved: listed.counts?.saved ?? nextCatalog.filter((c) => c.saved).length,
           booked:
@@ -118,7 +161,15 @@ export function FindCareView() {
           contacted:
             listed.counts?.contacted ??
             nextCatalog.filter((c) => c.contacted).length,
-        });
+        };
+        setCatalog(nextCatalog);
+        setCatalogCounts(nextCounts);
+        findCarePageCache = {
+          at: Date.now(),
+          key: cacheKey,
+          catalog: nextCatalog,
+          counts: nextCounts,
+        };
       } catch {
         if (!cancelled) {
           setCatalog([]);

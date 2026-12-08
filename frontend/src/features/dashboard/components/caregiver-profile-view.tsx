@@ -25,7 +25,13 @@ import type {
   CaregiverProfile,
   Weekday,
 } from "@/features/dashboard/types/caregiver-profile";
+import { isCacheFresh } from "@/lib/page-cache";
 import { cn } from "@/lib/utils";
+
+const caregiverDirectoryCache = new Map<
+  string,
+  { at: number; profile: CaregiverProfile | null }
+>();
 
 const WEEKDAY_ROWS: { key: Weekday; label: string }[] = [
   { key: "monday", label: "Monday" },
@@ -76,20 +82,34 @@ function Card({
 }
 
 export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
-  const [profile, setProfile] = useState<CaregiverProfile | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [saved, setSaved] = useState(false);
+  const cachedDirectory = caregiverDirectoryCache.get(caregiverId);
+  const [profile, setProfile] = useState<CaregiverProfile | null>(
+    () => cachedDirectory?.profile ?? null,
+  );
+  const [loading, setLoading] = useState(() => !cachedDirectory);
+  const [saved, setSaved] = useState(() => Boolean(cachedDirectory?.profile?.saved));
   const [messageOpen, setMessageOpen] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
 
   useEffect(() => {
+    const cached = caregiverDirectoryCache.get(caregiverId);
+    if (cached && isCacheFresh(cached.at)) {
+      setProfile(cached.profile);
+      setSaved(Boolean(cached.profile?.saved));
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     void (async () => {
-      setLoading(true);
+      if (!cached) setLoading(true);
       const loaded = await fetchCaregiverProfile(caregiverId);
       if (cancelled) return;
       setProfile(loaded);
       setSaved(Boolean(loaded?.saved));
+      caregiverDirectoryCache.set(caregiverId, {
+        at: Date.now(),
+        profile: loaded,
+      });
       setLoading(false);
     })();
     return () => {

@@ -21,14 +21,18 @@ import {
   confirmedTimeline,
   type Booking,
 } from "@/features/dashboard/types/bookings";
+import { isCacheFresh } from "@/lib/page-cache";
 
 type BookingsState = {
   bookings: Booking[];
   loading: boolean;
   error: string | null;
   loaded: boolean;
+  loadedAt: number | null;
+  lastQueryKey: string | null;
   counts: Record<string, number>;
   load: (query?: ListBookingsQueryDto) => Promise<void>;
+  refresh: () => Promise<void>;
   ensureBooking: (id: string) => Promise<Booking | undefined>;
   getById: (id: string) => Booking | undefined;
   updateBooking: (id: string, patch: Partial<Booking>) => void;
@@ -69,10 +73,20 @@ export const useBookingsStore = create<BookingsState>((set, get) => ({
   loading: false,
   error: null,
   loaded: false,
+  loadedAt: null,
+  lastQueryKey: null,
   counts: {},
   load: async (query) => {
+    const queryKey = JSON.stringify(query ?? {});
     if (get().loading) return;
-    set({ loading: true, error: null });
+    if (
+      get().loaded &&
+      get().lastQueryKey === queryKey &&
+      isCacheFresh(get().loadedAt)
+    ) {
+      return;
+    }
+    set({ loading: true, error: null, lastQueryKey: queryKey });
     try {
       const result = await listBookings(query);
       const list = result.bookings ?? [];
@@ -80,6 +94,7 @@ export const useBookingsStore = create<BookingsState>((set, get) => ({
         bookings: applyBookingList(list),
         counts: mapCounts(result.counts),
         loaded: true,
+        loadedAt: Date.now(),
         loading: false,
       });
     } catch (error) {
@@ -89,6 +104,10 @@ export const useBookingsStore = create<BookingsState>((set, get) => ({
           error instanceof Error ? error.message : "Could not load bookings",
       });
     }
+  },
+  refresh: async () => {
+    set({ loaded: false, loadedAt: null });
+    await get().load(JSON.parse(get().lastQueryKey || "{}") as ListBookingsQueryDto);
   },
   ensureBooking: async (id) => {
     const existing = get().getById(id);

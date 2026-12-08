@@ -11,14 +11,27 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
-import { caregiverRecentMessages, type CaregiverBookingStatus } from "@/features/caregiver-dashboard/data/mock";
+import type { CaregiverBookingStatus } from "@/features/caregiver-dashboard/data/mock";
 import { useCaregiverBookingsStore } from "@/features/caregiver-dashboard/hooks/use-caregiver-bookings-store";
 import { useCaregiverRequestsStore } from "@/features/caregiver-dashboard/hooks/use-caregiver-requests-store";
 import { mapEarningsSummary } from "@/features/caregiver-dashboard/lib/map-caregiver-earnings";
-import { formatNaira } from "@/features/caregiver-dashboard/lib/record-helpers";
+import {
+  formatNaira,
+  initialsFromName,
+} from "@/features/caregiver-dashboard/lib/record-helpers";
 import { getCaregiverEarningsSummary } from "@/features/caregiver-dashboard/services/caregiver-earnings-service";
+import { mapThreadListItem } from "@/features/messages/lib/map-messages-api";
 import { listMessageThreads } from "@/features/messages/services/messages-service";
 import { cn } from "@/lib/utils";
+
+type RecentMessagePreview = {
+  id: string;
+  name: string;
+  initials: string;
+  preview: string;
+  timeLabel: string;
+  unread: boolean;
+};
 
 function statusStyles(status: CaregiverBookingStatus) {
   if (status === "successful") {
@@ -101,7 +114,10 @@ export function CaregiverDashboardView() {
   const bookingItems = useCaregiverBookingsStore((state) => state.items);
   const loadBookings = useCaregiverBookingsStore((state) => state.load);
   const [earningsLabel, setEarningsLabel] = useState("—");
-  const [unreadMessages, setUnreadMessages] = useState(0);
+  const [recentMessages, setRecentMessages] = useState<RecentMessagePreview[]>(
+    [],
+  );
+  const [messagesLoading, setMessagesLoading] = useState(true);
 
   useEffect(() => {
     void loadRequests({ period: "this_month" });
@@ -110,15 +126,29 @@ export function CaregiverDashboardView() {
       try {
         const [summary, threads] = await Promise.all([
           getCaregiverEarningsSummary(),
-          listMessageThreads({ limit: 1 }),
+          listMessageThreads({ limit: 5 }),
         ]);
         const mapped = mapEarningsSummary(
           summary.summary as Record<string, unknown>,
         );
         setEarningsLabel(formatNaira(mapped.availableToWithdraw || mapped.available));
-        setUnreadMessages(threads.totalUnread ?? 0);
+        setRecentMessages(
+          (threads.threads ?? []).slice(0, 5).map((item) => {
+            const thread = mapThreadListItem(item, "caregiver");
+            return {
+              id: thread.id,
+              name: thread.caregiverName,
+              initials: initialsFromName(thread.caregiverName),
+              preview: thread.preview,
+              timeLabel: thread.timeLabel,
+              unread: thread.unreadCount > 0,
+            };
+          }),
+        );
       } catch {
-        // keep placeholders
+        setRecentMessages([]);
+      } finally {
+        setMessagesLoading(false);
       }
     })();
   }, [loadRequests, loadBookings]);
@@ -321,31 +351,51 @@ export function CaregiverDashboardView() {
                   View all →
                 </Link>
               </div>
-              <ul className="space-y-4">
-                {caregiverRecentMessages.map((message) => (
-                  <li key={message.id} className="flex items-start gap-3">
-                    <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-[#EAF2FF] text-xs font-bold text-brand-blue">
-                      {message.initials}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-sm font-semibold text-navy">
-                          {message.name}
-                        </p>
-                        <p className="shrink-0 text-[0.6875rem] text-navy/40">
-                          {message.timeLabel}
-                        </p>
-                      </div>
-                      <p className="mt-0.5 line-clamp-2 text-xs text-navy/55">
-                        {message.preview}
-                      </p>
-                    </div>
-                    {message.unread ? (
-                      <span className="mt-2 size-2 shrink-0 rounded-full bg-brand-blue" />
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
+              {messagesLoading && recentMessages.length === 0 ? (
+                <p className="py-6 text-center text-sm text-navy/45">
+                  Loading messages…
+                </p>
+              ) : recentMessages.length === 0 ? (
+                <p className="py-6 text-center text-sm text-navy/45">
+                  No conversations yet.
+                </p>
+              ) : (
+                <ul className="space-y-4">
+                  {recentMessages.map((message) => (
+                    <li key={message.id}>
+                      <Link
+                        href={`/caregiver/messages?thread=${encodeURIComponent(message.id)}`}
+                        className="flex items-start gap-3 rounded-xl transition-colors hover:bg-[#F8FAFC]"
+                      >
+                        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-[#EAF2FF] text-xs font-bold text-brand-blue">
+                          {message.initials}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate text-sm font-semibold text-navy">
+                              {message.name}
+                            </p>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <p className="text-[0.6875rem] text-navy/40">
+                                {message.timeLabel}
+                              </p>
+                              {message.unread ? (
+                                <span
+                                  className="size-2 rounded-full bg-brand-blue"
+                                  aria-label="Unread"
+                                />
+                              ) : null}
+                            </div>
+                          </div>
+                          <p className="mt-0.5 line-clamp-2 text-xs text-navy/55">
+                            {message.preview}
+                          </p>
+                        </div>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </section>
           </div>
         </div>

@@ -43,9 +43,17 @@ export function CaregiverAccountControls({
   const [logoutOpen, setLogoutOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
+  const loadNotifications = useCaregiverNotificationsStore(
+    (state) => state.load,
+  );
   const unreadNotifications = useCaregiverNotificationsStore(
     (state) => state.items.filter((item) => item.unread).length,
   );
+
+  useEffect(() => {
+    if (!hydrated) return;
+    void loadNotifications();
+  }, [hydrated, loadNotifications]);
 
   useEffect(() => {
     if (!userMenuOpen) return;

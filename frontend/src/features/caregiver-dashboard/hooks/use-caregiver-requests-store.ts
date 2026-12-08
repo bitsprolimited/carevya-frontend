@@ -22,6 +22,7 @@ import {
   listCaregiverRequests,
   proposeCaregiverRequestTime,
 } from "@/features/caregiver-dashboard/services/caregiver-requests-service";
+import { isCacheFresh } from "@/lib/page-cache";
 
 export type CaregiverRequestsCounts = Record<
   "all" | CaregiverRequestStatus,
@@ -40,6 +41,7 @@ type CaregiverRequestsState = {
   loading: boolean;
   error: string | null;
   loaded: boolean;
+  loadedAt: number | null;
   getById: (id: string) => CaregiverRequest | undefined;
   load: (params?: LoadRequestsParams) => Promise<void>;
   refresh: () => Promise<void>;
@@ -75,10 +77,18 @@ export const useCaregiverRequestsStore = create<CaregiverRequestsState>(
     loading: false,
     error: null,
     loaded: false,
+    loadedAt: null,
     lastQuery: {},
     getById: (id) => get().items.find((item) => item.id === id),
     load: async (params = {}) => {
       if (get().loading) return;
+      if (
+        get().loaded &&
+        JSON.stringify(get().lastQuery) === JSON.stringify(params) &&
+        isCacheFresh(get().loadedAt)
+      ) {
+        return;
+      }
       set({ loading: true, error: null, lastQuery: params });
       try {
         const query: ListRequestsQueryDto = {
@@ -109,12 +119,14 @@ export const useCaregiverRequestsStore = create<CaregiverRequestsState>(
           counts,
           loading: false,
           loaded: true,
+          loadedAt: Date.now(),
           error: null,
         });
       } catch (err) {
         set({
           loading: false,
           loaded: true,
+          loadedAt: Date.now(),
           error:
             err instanceof Error ? err.message : "Failed to load care requests",
           items: [],
@@ -123,6 +135,7 @@ export const useCaregiverRequestsStore = create<CaregiverRequestsState>(
       }
     },
     refresh: async () => {
+      set({ loaded: false, loadedAt: null });
       await get().load(get().lastQuery);
     },
     loadDetail: async (id) => {

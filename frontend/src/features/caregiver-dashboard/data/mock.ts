@@ -1,3 +1,10 @@
+import type { CaregiverNotification } from "@/features/caregiver-dashboard/types/notifications";
+
+export type {
+  CaregiverNotification,
+  CaregiverNotificationType,
+} from "@/features/caregiver-dashboard/types/notifications";
+
 export type CaregiverBookingStatus =
   | "successful"
   | "rejected"
@@ -29,22 +36,6 @@ export type CaregiverRecentMessage = {
   preview: string;
   timeLabel: string;
   unread: boolean;
-};
-
-export type CaregiverNotificationType =
-  | "new_request"
-  | "payment"
-  | "reminder"
-  | "withdrawal";
-
-export type CaregiverNotification = {
-  id: string;
-  type: CaregiverNotificationType;
-  title: string;
-  body: string;
-  timeLabel: string;
-  unread: boolean;
-  href: string;
 };
 
 export const caregiverDashboardStats = {

@@ -44,6 +44,22 @@ import type {
   PayoutAccount,
   PayoutHistoryEntry,
 } from "@/features/caregiver-dashboard/types/earnings";
+import { isCacheFresh } from "@/lib/page-cache";
+
+type EarningsPageCache = {
+  at: number;
+  emptyAccount: boolean;
+  available: number;
+  onHold: number;
+  totalEarned: number;
+  rows: EarningsBookingRow[];
+  history: PayoutHistoryEntry[];
+  account: PayoutAccount | null;
+  banks: NigerianBankOption[];
+  minWithdrawal: number;
+};
+
+let earningsPageCache: EarningsPageCache | null = null;
 
 function maskAccountNumber(accountNumber: string): string {
   const last4 = accountNumber.replace(/\D/g, "").slice(-4) || "----";
@@ -154,17 +170,33 @@ export function CaregiverEarningsView({
 }: {
   initialEmptyAccount?: boolean;
 }) {
+  const cachedEarnings =
+    earningsPageCache && earningsPageCache.emptyAccount === initialEmptyAccount
+      ? earningsPageCache
+      : null;
   const [period, setPeriod] = useState<EarningsPeriod>("this_month");
-  const [available, setAvailable] = useState(0);
-  const [onHold, setOnHold] = useState(0);
-  const [totalEarned, setTotalEarned] = useState(0);
-  const [rows, setRows] = useState<EarningsBookingRow[]>([]);
-  const [history, setHistory] = useState<PayoutHistoryEntry[]>([]);
-  const [account, setAccount] = useState<PayoutAccount | null>(null);
-  const [banks, setBanks] = useState<NigerianBankOption[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [available, setAvailable] = useState(() => cachedEarnings?.available ?? 0);
+  const [onHold, setOnHold] = useState(() => cachedEarnings?.onHold ?? 0);
+  const [totalEarned, setTotalEarned] = useState(
+    () => cachedEarnings?.totalEarned ?? 0,
+  );
+  const [rows, setRows] = useState<EarningsBookingRow[]>(
+    () => cachedEarnings?.rows ?? [],
+  );
+  const [history, setHistory] = useState<PayoutHistoryEntry[]>(
+    () => cachedEarnings?.history ?? [],
+  );
+  const [account, setAccount] = useState<PayoutAccount | null>(
+    () => cachedEarnings?.account ?? null,
+  );
+  const [banks, setBanks] = useState<NigerianBankOption[]>(
+    () => cachedEarnings?.banks ?? [],
+  );
+  const [loading, setLoading] = useState(() => !cachedEarnings);
   const [error, setError] = useState<string | null>(null);
-  const [minWithdrawal, setMinWithdrawal] = useState(0);
+  const [minWithdrawal, setMinWithdrawal] = useState(
+    () => cachedEarnings?.minWithdrawal ?? 0,
+  );
 
   const [addOpen, setAddOpen] = useState(false);
   const [otpOpen, setOtpOpen] = useState(false);
@@ -178,8 +210,16 @@ export function CaregiverEarningsView({
     PERIOD_OPTIONS.find((option) => option.id === period)?.label ?? "This month";
 
   useEffect(() => {
+    if (
+      earningsPageCache &&
+      earningsPageCache.emptyAccount === initialEmptyAccount &&
+      isCacheFresh(earningsPageCache.at)
+    ) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
-    setLoading(true);
+    if (!earningsPageCache) setLoading(true);
     setError(null);
     void (async () => {
       try {
@@ -192,24 +232,40 @@ export function CaregiverEarningsView({
           ]);
         if (cancelled) return;
         const summary = mapEarningsSummary(summaryRes.summary as Record<string, unknown>);
+        const nextAvailable = summary.availableToWithdraw || summary.available;
+        const nextRows = (earningsRes.earnings ?? []).map(mapEarningsBookingRow);
+        const nextHistory = (withdrawalsRes.withdrawals ?? []).map(
+          mapPayoutHistoryEntry,
+        );
+        const nextAccount = initialEmptyAccount
+          ? null
+          : mapPayoutAccount(payoutRes.payoutAccount ?? null);
+        const nextBanks = mapBankOptions(payoutRes.banks);
+        const nextMin = koboToNaira(
+          payoutRes.minWithdrawal ?? withdrawalsRes.minWithdrawal ?? 0,
+        );
         setTotalEarned(summary.totalEarned);
         setOnHold(summary.onHold);
-        setAvailable(summary.availableToWithdraw || summary.available);
-        setRows((earningsRes.earnings ?? []).map(mapEarningsBookingRow));
-        setHistory(
-          (withdrawalsRes.withdrawals ?? []).map(mapPayoutHistoryEntry),
-        );
+        setAvailable(nextAvailable);
+        setRows(nextRows);
+        setHistory(nextHistory);
         if (!initialEmptyAccount) {
-          setAccount(
-            mapPayoutAccount(payoutRes.payoutAccount ?? null),
-          );
+          setAccount(nextAccount);
         }
-        setBanks(mapBankOptions(payoutRes.banks));
-        setMinWithdrawal(
-          koboToNaira(
-            payoutRes.minWithdrawal ?? withdrawalsRes.minWithdrawal ?? 0,
-          ),
-        );
+        setBanks(nextBanks);
+        setMinWithdrawal(nextMin);
+        earningsPageCache = {
+          at: Date.now(),
+          emptyAccount: initialEmptyAccount,
+          available: nextAvailable,
+          onHold: summary.onHold,
+          totalEarned: summary.totalEarned,
+          rows: nextRows,
+          history: nextHistory,
+          account: nextAccount,
+          banks: nextBanks,
+          minWithdrawal: nextMin,
+        };
       } catch (err) {
         if (!cancelled) {
           setError(
@@ -578,6 +634,13 @@ export function CaregiverEarningsView({
         }}
         onVerified={(next) => {
           setAccount(next);
+          if (earningsPageCache) {
+            earningsPageCache = {
+              ...earningsPageCache,
+              at: Date.now(),
+              account: next,
+            };
+          }
           setOtpOpen(false);
           setDraftAccount(null);
           appToast.success(
@@ -606,20 +669,31 @@ export function CaregiverEarningsView({
                 });
                 const remaining = koboToNaira(result.remainingAvailable);
                 setAvailable(remaining);
-                setHistory((current) => [
-                  {
-                    id: String(
-                      (result.withdrawal as Record<string, unknown> | undefined)
-                        ?.id ?? `po-${Date.now()}`,
-                    ),
-                    amount,
-                    bankShortName: account.bankShortName,
-                    last4: account.last4,
-                    status: "processing",
-                    dateLabel: "Today",
-                  },
-                  ...current,
-                ]);
+                setHistory((current) => {
+                  const nextHistory: PayoutHistoryEntry[] = [
+                    {
+                      id: String(
+                        (result.withdrawal as Record<string, unknown> | undefined)
+                          ?.id ?? `po-${Date.now()}`,
+                      ),
+                      amount,
+                      bankShortName: account.bankShortName,
+                      last4: account.last4,
+                      status: "processing",
+                      dateLabel: "Today",
+                    },
+                    ...current,
+                  ];
+                  if (earningsPageCache) {
+                    earningsPageCache = {
+                      ...earningsPageCache,
+                      at: Date.now(),
+                      available: remaining,
+                      history: nextHistory,
+                    };
+                  }
+                  return nextHistory;
+                });
                 setWithdrawOpen(false);
                 appToast.success(
                   `Withdrawal of ${formatNaira(amount)} requested · it should reach ${account.bankShortName} ${maskAccountNumber(account.accountNumber)} soon.`,

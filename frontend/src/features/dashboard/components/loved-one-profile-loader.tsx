@@ -7,15 +7,23 @@ import { LovedOneProfileView } from "@/features/dashboard/components/loved-one-p
 import { fetchLovedOneProfile } from "@/features/dashboard/lib/map-loved-one-from-api";
 import type { LovedOneProfile } from "@/features/dashboard/types/loved-one";
 import { ApiError } from "@/lib/api";
+import { isCacheFresh } from "@/lib/page-cache";
+
+const lovedOneCache = new Map<
+  string,
+  { at: number; profile: LovedOneProfile }
+>();
 
 export function LovedOneProfileLoader({ id }: { id: string }) {
-  const [profile, setProfile] = useState<LovedOneProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cached = id ? lovedOneCache.get(id) : undefined;
+  const [profile, setProfile] = useState<LovedOneProfile | null>(
+    () => cached?.profile ?? null,
+  );
+  const [loading, setLoading] = useState(() => !cached);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     setError(null);
 
     if (!id || id === "undefined" || id === "null") {
@@ -24,12 +32,23 @@ export function LovedOneProfileLoader({ id }: { id: string }) {
       return;
     }
 
+    const cachedProfile = lovedOneCache.get(id);
+    if (cachedProfile && isCacheFresh(cachedProfile.at)) {
+      setProfile(cachedProfile.profile);
+      setLoading(false);
+      return;
+    }
+
+    if (!cachedProfile) setLoading(true);
+
     void (async () => {
       try {
         const result = await fetchLovedOneProfile(id);
         if (cancelled) return;
-        if (result) setProfile(result);
-        else setError("Profile not found");
+        if (result) {
+          setProfile(result);
+          lovedOneCache.set(id, { at: Date.now(), profile: result });
+        } else setError("Profile not found");
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError && err.status === 404) {
