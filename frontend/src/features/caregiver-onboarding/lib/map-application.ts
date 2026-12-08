@@ -222,10 +222,17 @@ function availabilityPayload(draft: CaregiverOnboardingDraft) {
     };
   }
 
-  // full_time — the UI promises roughly 40 hours of active care per week.
+  // full_time — UI does not ask for days; API still expects daysOfWeek + hours.
   return {
     ...base,
     hoursPerWeek: 40,
+    daysOfWeek: [
+      "monday",
+      "tuesday",
+      "wednesday",
+      "thursday",
+      "friday",
+    ],
     openTo: draft.openTo,
   };
 }
