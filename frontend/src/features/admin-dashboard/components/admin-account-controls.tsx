@@ -36,14 +36,14 @@ export function AdminAccountControls({
   return (
     <>
       <div className="flex items-center gap-2 sm:gap-3">
-        <button
-          type="button"
+        <Link
+          href="/admin/notifications"
           aria-label="Notifications"
           className="relative inline-flex size-10 items-center justify-center rounded-full border border-[#E8EEF5] bg-white text-navy/60 transition-colors hover:bg-surface-soft hover:text-navy"
         >
           <Bell className="size-4" aria-hidden />
           <span className="absolute top-2 right-2 size-1.5 rounded-full bg-danger" />
-        </button>
+        </Link>
 
         <div className="relative" ref={userMenuRef}>
           <button
