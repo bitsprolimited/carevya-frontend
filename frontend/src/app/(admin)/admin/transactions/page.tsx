@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { AdminPlaceholderView } from "@/features/admin-dashboard/components/admin-placeholder-view";
+import { AdminTransactionsView } from "@/features/admin-dashboard/components/admin-transactions-view";
 
 export const metadata: Metadata = { title: "Transactions" };
 
 export default function AdminTransactionsPage() {
-  return <AdminPlaceholderView title="Transactions" />;
+  return <AdminTransactionsView />;
 }
