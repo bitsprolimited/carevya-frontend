@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { AdminPlaceholderView } from "@/features/admin-dashboard/components/admin-placeholder-view";
+import { AdminLogsView } from "@/features/admin-dashboard/components/admin-logs-view";
 
 export const metadata: Metadata = { title: "Logs" };
 
 export default function AdminLogsPage() {
-  return <AdminPlaceholderView title="Logs" />;
+  return <AdminLogsView />;
 }
