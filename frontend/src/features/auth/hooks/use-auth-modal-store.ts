@@ -6,6 +6,7 @@ export type AuthView = "login" | "signup" | "forgot-password" | null;
 interface AuthModalState {
   isOpen: boolean;
   view: AuthView;
+  /** Role chosen on get-started for signup or sign-in. */
   signupRole: SignupRole;
   openModal: (view: AuthView, options?: { role?: SignupRole }) => void;
   closeModal: () => void;
@@ -20,7 +21,7 @@ export const useAuthModalStore = create<AuthModalState>((set) => ({
     set({
       isOpen: true,
       view,
-      ...(options?.role ? { signupRole: options.role } : { signupRole: "care_seeker" }),
+      signupRole: options?.role ?? "care_seeker",
     }),
   closeModal: () =>
     set({ isOpen: false, view: null, signupRole: "care_seeker" }),

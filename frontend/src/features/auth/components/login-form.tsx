@@ -65,6 +65,9 @@ export function LoginForm({
 }: LoginFormProps) {
   const router = useRouter();
   const closeModal = useAuthModalStore((state) => state.closeModal);
+  const loginRole = useAuthModalStore((state) => state.signupRole);
+  const isCaregiver = loginRole === "caregiver";
+  const afterLoginHref = isCaregiver ? "/caregiver" : "/careseeker/care-profile";
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -135,7 +138,7 @@ export function LoginForm({
 
       closeModal();
       onClose?.();
-      router.push("/careseeker/care-profile");
+      router.push(afterLoginHref);
     } catch {
       setBannerError("We couldn't sign you in. Please try again.");
     } finally {
@@ -176,7 +179,9 @@ export function LoginForm({
           Welcome Back
         </h1>
         <p className="text-[0.9375rem] leading-relaxed text-navy/55">
-          Sign in to continue finding care you can trust.
+          {isCaregiver
+            ? "Sign in to continue your caregiving work on CareVYA."
+            : "Sign in to continue finding care you can trust."}
         </p>
       </header>
 
@@ -279,7 +284,11 @@ export function LoginForm({
           disabled={submitting}
           className="h-12 w-full rounded-full text-[0.9375rem] font-semibold"
         >
-          {submitting ? "Signing in..." : "Login to Family Portal"}
+          {submitting
+            ? "Signing in..."
+            : isCaregiver
+              ? "Login to Caregiver Portal"
+              : "Login to Family Portal"}
           {!submitting ? <ArrowRight className="size-4" aria-hidden /> : null}
         </Button>
       </form>
@@ -312,7 +321,7 @@ export function LoginForm({
             onClick={onCreateAccount}
             className="font-semibold text-brand-blue hover:text-brand-blue-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Create a family Account
+            {isCaregiver ? "Create a caregiver Account" : "Create a family Account"}
           </button>
         </p>
       ) : null}

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Old route — login now opens as a modal on get-started. */
+/** Login starts with family vs caregiver chooser on get-started. */
 export default function LoginRedirectPage() {
-  redirect("/get-started?auth=login");
+  redirect("/get-started?intent=login");
 }
