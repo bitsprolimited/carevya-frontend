@@ -84,7 +84,7 @@ function ResetPasswordForm() {
             <Button
               type="button"
               className="h-12 w-full rounded-full"
-              onClick={() => router.push("/get-started?auth=login")}
+              onClick={() => router.push("/get-started?intent=login")}
             >
               Back to Log in
               <ArrowRight className="size-4" aria-hidden />
@@ -161,7 +161,7 @@ function ResetPasswordForm() {
         )}
 
         <p className="mt-5 text-center text-xs text-navy/55">
-          <Link href="/get-started?auth=login" className="text-brand-blue">
+          <Link href="/get-started?intent=login" className="text-brand-blue">
             Back to login
           </Link>
         </p>
