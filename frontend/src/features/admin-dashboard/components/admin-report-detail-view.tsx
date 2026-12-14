@@ -4,19 +4,26 @@ import { FileImage, LayoutGrid, Paperclip } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  AdminDetailError,
+  AdminDetailLoading,
+} from "@/features/admin-dashboard/components/admin-detail-state";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 import {
   ResolveReportModal,
   SuspendFromReportModal,
 } from "@/features/admin-dashboard/components/report-modals";
+import { reportStatusStyles } from "@/features/admin-dashboard/data/reports-mock";
+import { useAdminAction } from "@/features/admin-dashboard/hooks/use-admin-action";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import { mapReportDetail } from "@/features/admin-dashboard/services/admin-detail-mappers";
 import {
-  getAdminReportDetail,
-  reportStatusStyles,
-  type AdminReportDetail,
-  type AdminReportNote,
-  type ReportStatus,
-} from "@/features/admin-dashboard/data/reports-mock";
+  addAdminReportNote,
+  getAdminReport,
+  resolveAdminReport,
+} from "@/features/admin-dashboard/services/admin-reports-service";
+import { suspendAdminCaregiver } from "@/features/admin-dashboard/services/admin-users-service";
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -52,47 +59,45 @@ function MetaRow({ label, value }: { label: string; value: ReactNode }) {
 }
 
 export function AdminReportDetailView({ id }: { id: string }) {
-  const seed = getAdminReportDetail(id);
-  const [report, setReport] = useState<AdminReportDetail | null>(seed);
+  const { data, error, loading, reload } = useAdminQuery(
+    async () => mapReportDetail(await getAdminReport(id), id),
+    [id],
+  );
+  const { run } = useAdminAction(reload);
+  const report = data;
   const [noteDraft, setNoteDraft] = useState("");
   const [resolveOpen, setResolveOpen] = useState(false);
   const [suspendOpen, setSuspendOpen] = useState(false);
 
   if (!report) {
+    if (loading) {
+      return (
+        <AdminDetailLoading title="Reports" subtitle="Loading report…" />
+      );
+    }
     return (
-      <AdminShell>
-        <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
-          <AdminTopbar title="Reports" subtitle="Report not found." />
-          <div className="rounded-2xl border border-dashed border-[#D7E0EA] bg-white px-6 py-16 text-center">
-            <p className="text-sm text-navy/50">No report for this id.</p>
-            <Link
-              href="/admin/reports"
-              className="mt-4 inline-flex text-sm font-medium text-brand-blue hover:underline"
-            >
-              Back to reports
-            </Link>
-          </div>
-        </div>
-      </AdminShell>
+      <AdminDetailError
+        title="Reports"
+        subtitle="We couldn't load this report."
+        message={error ?? "No report for this id."}
+        backHref="/admin/reports"
+        backLabel="Back to reports"
+        onRetry={reload}
+      />
     );
   }
 
-  const status = reportStatusStyles[report.status as ReportStatus];
+  const status = reportStatusStyles[report.status];
   const isResolved = report.status === "resolved";
 
-  function addNote() {
+  async function addNote() {
     const body = noteDraft.trim();
-    if (!body || !report) return;
-    const next: AdminReportNote = {
-      id: `note-${Date.now()}`,
-      authorName: "Adaeze Okafor",
-      authorInitials: "AO",
-      timeLabel: "Just now",
-      body,
-    };
-    setReport({ ...report, notes: [...report.notes, next] });
-    setNoteDraft("");
-    appToast.success("Note added");
+    if (!body) return;
+    const ok = await run(
+      () => addAdminReportNote(id, { body }),
+      "Note added",
+    );
+    if (ok) setNoteDraft("");
   }
 
   return (
@@ -128,9 +133,11 @@ export function AdminReportDetailView({ id }: { id: string }) {
           </span>
         </div>
 
-        <div className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-inset ring-red-100">
-          {report.alert}
-        </div>
+        {report.alert ? (
+          <div className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-inset ring-red-100">
+            {report.alert}
+          </div>
+        ) : null}
 
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(17rem,0.8fr)]">
           <div className="space-y-4">
@@ -143,30 +150,34 @@ export function AdminReportDetailView({ id }: { id: string }) {
               <p className="mt-3 text-sm leading-relaxed text-navy/75">
                 {report.description}
               </p>
-              <div className="mt-4 inline-flex items-center gap-3 rounded-xl border border-[#E8EEF5] bg-[#F8FAFC] px-3 py-2.5">
-                <span className="inline-flex size-10 items-center justify-center rounded-lg bg-white text-brand-blue ring-1 ring-[#E8EEF5]">
-                  <FileImage className="size-5" aria-hidden />
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-navy">
-                    {report.attachment.name}
-                  </p>
-                  <p className="text-xs text-navy/45">
-                    {report.attachment.sizeLabel}
-                  </p>
+              {report.attachment.name ? (
+                <div className="mt-4 inline-flex items-center gap-3 rounded-xl border border-[#E8EEF5] bg-[#F8FAFC] px-3 py-2.5">
+                  <span className="inline-flex size-10 items-center justify-center rounded-lg bg-white text-brand-blue ring-1 ring-[#E8EEF5]">
+                    <FileImage className="size-5" aria-hidden />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-navy">
+                      {report.attachment.name}
+                    </p>
+                    <p className="text-xs text-navy/45">
+                      {report.attachment.sizeLabel}
+                    </p>
+                  </div>
+                  <Paperclip className="ml-2 size-4 text-navy/35" aria-hidden />
                 </div>
-                <Paperclip className="ml-2 size-4 text-navy/35" aria-hidden />
-              </div>
+              ) : null}
             </Card>
 
-            <Card title={`${report.response.firstName}'s response`}>
-              <p className="mb-2 text-xs text-navy/45">
-                {report.response.timeLabel}
-              </p>
-              <p className="text-sm leading-relaxed text-navy/75">
-                {report.response.body}
-              </p>
-            </Card>
+            {report.response.body ? (
+              <Card title={`${report.response.firstName}'s response`}>
+                <p className="mb-2 text-xs text-navy/45">
+                  {report.response.timeLabel}
+                </p>
+                <p className="text-sm leading-relaxed text-navy/75">
+                  {report.response.body}
+                </p>
+              </Card>
+            ) : null}
 
             <Card title="Evidence from the booking">
               <dl>
@@ -227,7 +238,7 @@ export function AdminReportDetailView({ id }: { id: string }) {
                 <div className="mt-2 flex justify-end">
                   <Button
                     size="sm"
-                    onClick={addNote}
+                    onClick={() => void addNote()}
                     disabled={!noteDraft.trim()}
                     className="rounded-full"
                   >
@@ -340,7 +351,13 @@ export function AdminReportDetailView({ id }: { id: string }) {
                 <Button
                   variant="secondary"
                   onClick={() =>
-                    appToast.success("Escalated to safety lead")
+                    void run(
+                      () =>
+                        addAdminReportNote(id, {
+                          body: "Escalated to safety lead.",
+                        }),
+                      "Escalated to safety lead",
+                    )
                   }
                   disabled={isResolved}
                   className="w-full rounded-full"
@@ -365,10 +382,12 @@ export function AdminReportDetailView({ id }: { id: string }) {
         open={resolveOpen}
         report={report}
         onClose={() => setResolveOpen(false)}
-        onResolve={() => {
-          setReport({ ...report, status: "resolved" });
-          setResolveOpen(false);
-          appToast.success(`Report ${report.code} resolved`);
+        onResolve={async (payload) => {
+          const ok = await run(
+            () => resolveAdminReport(id, payload),
+            `Report ${report.code} resolved`,
+          );
+          if (ok) setResolveOpen(false);
         }}
       />
 
@@ -376,9 +395,19 @@ export function AdminReportDetailView({ id }: { id: string }) {
         open={suspendOpen}
         report={report}
         onClose={() => setSuspendOpen(false)}
-        onSuspend={() => {
-          setSuspendOpen(false);
-          appToast.success(`${report.subject.name} suspended`);
+        onSuspend={async (payload) => {
+          const subjectId = report.subject.id;
+          if (!subjectId || report.subject.role !== "Caregiver") {
+            appToast.error(
+              "Only caregiver accounts can be suspended from a report.",
+            );
+            return;
+          }
+          const ok = await run(
+            () => suspendAdminCaregiver(subjectId, payload),
+            `${report.subject.name} suspended`,
+          );
+          if (ok) setSuspendOpen(false);
         }}
       />
     </AdminShell>

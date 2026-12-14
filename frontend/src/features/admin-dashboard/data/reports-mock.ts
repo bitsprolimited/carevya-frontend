@@ -38,6 +38,7 @@ export type AdminReportDetail = {
     role: "Careseeker" | "Caregiver";
   };
   subject: {
+    id?: string;
     name: string;
     firstName: string;
     initials: string;
@@ -139,14 +140,14 @@ export const caregiverActionsOnResolve = [
 ] as const;
 
 export const reportSuspendReasons = [
-  "Left an overnight shift early (R-124)",
+  "Open report under review",
   "Safety concern",
   "Didn't show up",
   "Other",
 ] as const;
 
 export const reportSuspendUntilOptions = [
-  "Report R-124 is resolved",
+  "The report is resolved",
   "7 days",
   "30 days",
   "Until admin lifts it",

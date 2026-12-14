@@ -86,9 +86,7 @@ export function MarkCompletedModal({
   }) => void;
 }) {
   const [reason, setReason] = useState<string>(completeReasons[0]);
-  const [note, setNote] = useState(
-    "Called Kemi twice on 21 Oct, no answer. Blessing checked in and out on all 6 nights.",
-  );
+  const [note, setNote] = useState("");
   const [notify, setNotify] = useState(true);
   const summary = booking.completeSummary;
 
@@ -102,7 +100,7 @@ export function MarkCompletedModal({
       <div className="overflow-hidden rounded-2xl border border-[#E8EEF5] bg-white shadow-xl">
         <ModalHeader
           title={`Mark ${booking.code} as completed?`}
-          subtitle="Kemi hasn't confirmed care or raised an issue in 4 days. Completing it releases the payment now."
+          subtitle="Completing this booking releases the held payment to the caregiver now."
           onClose={onClose}
         />
         <div className="space-y-4 px-5 py-4">
@@ -159,7 +157,7 @@ export function MarkCompletedModal({
               onChange={(event) => setNotify(event.target.checked)}
               className="mt-0.5 size-4 rounded border-[#D7E0EA] text-brand-blue"
             />
-            Tell Kemi and Blessing by email and in-app
+            Tell the careseeker and caregiver by email and in-app
           </label>
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-[#E8EEF5] px-5 py-4">
@@ -198,9 +196,7 @@ export function RefundCareseekerModal({
 }) {
   const [amount, setAmount] = useState<string>(refundAmountOptions[0]);
   const [reason, setReason] = useState<string>(refundReasons[0]);
-  const [note, setNote] = useState(
-    "Kemi called on 22 Oct to say the caregiver left early on 3 nights. Blessing agreed to a full refund.",
-  );
+  const [note, setNote] = useState("");
   const [notify, setNotify] = useState(true);
   const summary = booking.refundSummary;
 
@@ -214,7 +210,7 @@ export function RefundCareseekerModal({
       <div className="overflow-hidden rounded-2xl border border-[#E8EEF5] bg-white shadow-xl">
         <ModalHeader
           title={`Refund ${booking.careseeker.name.split(" ")[0]} for ${booking.code}?`}
-          subtitle={`${booking.careseeker.name.split(" ")[0]} gets ₦90,000 back on card 4410 in 5 to 10 working days. ${booking.caregiver.name.split(" ")[0]} won't be paid.`}
+          subtitle={`${booking.careseeker.name.split(" ")[0]} gets the refund back in 5 to 10 working days. ${booking.caregiver.name.split(" ")[0]} won't be paid.`}
           onClose={onClose}
         />
         <div className="space-y-4 px-5 py-4">
@@ -292,7 +288,7 @@ export function RefundCareseekerModal({
               onChange={(event) => setNotify(event.target.checked)}
               className="mt-0.5 size-4 rounded border-[#D7E0EA] text-brand-blue"
             />
-            Tell Kemi and Blessing by email and in-app
+            Tell the careseeker and caregiver by email and in-app
           </label>
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-[#E8EEF5] px-5 py-4">

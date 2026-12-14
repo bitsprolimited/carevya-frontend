@@ -5,12 +5,24 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
+import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
 import {
-  adminLogList,
   logPeriodFilters,
   logStatusStyles,
+  type AdminLogListItem,
   type AdminLogStatus,
 } from "@/features/admin-dashboard/data/logs-mock";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import {
+  fetchAllPages,
+  totalPagesOf,
+} from "@/features/admin-dashboard/services/admin-list-utils";
+import { asArray, num } from "@/features/admin-dashboard/services/admin-mappers";
+import {
+  getAdminLogs,
+  getAdminLogsSummary,
+} from "@/features/admin-dashboard/services/admin-misc-service";
+import { mapLogRow } from "@/features/admin-dashboard/services/admin-view-mappers";
 import { cn } from "@/lib/utils";
 
 type TabId = "open" | "resolved" | "all";
@@ -46,23 +58,38 @@ export function AdminLogsView() {
   });
   const [columnsOpen, setColumnsOpen] = useState(false);
 
-  const counts = useMemo(() => {
-    const open = adminLogList.filter((item) => item.status === "open").length;
-    const resolved = adminLogList.filter(
-      (item) => item.status === "resolved",
-    ).length;
-    return {
-      open,
-      resolved: Math.max(resolved, 38),
-      all: Math.max(adminLogList.length, 43),
-    };
+  const { data, error, loading, reload } = useAdminQuery(async () => {
+    const [rawRows, summary] = await Promise.all([
+      fetchAllPages(async (page, limit) => {
+        const result = await getAdminLogs({ page, limit });
+        return {
+          rows: asArray(result.items),
+          totalPages: totalPagesOf(result.pagination),
+        };
+      }),
+      getAdminLogsSummary().catch(() => null),
+    ]);
+    return { logs: rawRows.map(mapLogRow), summary };
   }, []);
+
+  const logs: AdminLogListItem[] = useMemo(() => data?.logs ?? [], [data]);
+
+  const counts = useMemo(() => {
+    const open = logs.filter((item) => item.status === "open").length;
+    const resolved = logs.filter((item) => item.status === "resolved").length;
+    const summary = data?.summary;
+    return {
+      open: summary ? num(summary.open, open) : open,
+      resolved: summary ? num(summary.resolved, resolved) : resolved,
+      all: summary ? num(summary.all, logs.length) : logs.length,
+    };
+  }, [logs, data]);
 
   const visibleCount = COLUMN_KEYS.filter((key) => visibleColumns[key]).length;
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return adminLogList.filter((item) => {
+    return logs.filter((item) => {
       if (tab !== "all" && item.status !== tab) return false;
       if (!q) return true;
       return (
@@ -73,7 +100,7 @@ export function AdminLogsView() {
         item.entityId.toLowerCase().includes(q)
       );
     });
-  }, [tab, query, period]);
+  }, [logs, tab, query, period]);
 
   return (
     <AdminShell>
@@ -174,6 +201,12 @@ export function AdminLogsView() {
             </div>
           </div>
 
+          {error ? (
+            <div className="border-b border-[#E8EEF5] px-5 py-3">
+              <AdminInlineError message={error} onRetry={reload} />
+            </div>
+          ) : null}
+
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-sm">
               <thead className="bg-[#F8FAFC] text-[0.6875rem] tracking-wide text-navy/45 uppercase">
@@ -269,7 +302,11 @@ export function AdminLogsView() {
                       colSpan={visibleCount + 1}
                       className="px-5 py-12 text-center text-sm text-navy/45"
                     >
-                      No logs match these filters.
+                      {loading
+                        ? "Loading logs…"
+                        : error
+                          ? "No logs to show."
+                          : "No logs match these filters."}
                     </td>
                   </tr>
                 ) : null}

@@ -18,10 +18,10 @@ import {
   ReviewRefundModal,
   ReviewWithdrawalModal,
 } from "@/features/admin-dashboard/components/transaction-modals";
+import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
 import {
   adminPayments,
   adminRefunds as initialRefunds,
-  adminWithdrawals as initialWithdrawals,
   paymentStatusFilters,
   paymentStatusStyles,
   refundStatusFilters,
@@ -34,8 +34,22 @@ import {
   type AdminWithdrawalRow,
   type PaymentStatus,
   type RefundStatus,
-  type WithdrawalStatus,
 } from "@/features/admin-dashboard/data/transactions-mock";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import {
+  fetchAllPages,
+  totalPagesOf,
+} from "@/features/admin-dashboard/services/admin-list-utils";
+import { asArray, asRecord } from "@/features/admin-dashboard/services/admin-mappers";
+import {
+  approveAdminWithdrawal,
+  declineAdminWithdrawal,
+  getAdminWithdrawal,
+  getAdminWithdrawals,
+} from "@/features/admin-dashboard/services/admin-transactions-service";
+import { mapWithdrawalRow } from "@/features/admin-dashboard/services/admin-view-mappers";
+import { ApiError } from "@/lib/api";
+import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 type TabId = "payments" | "withdrawals" | "refunds";
@@ -125,17 +139,95 @@ export function AdminTransactionsView() {
   const [globalQuery, setGlobalQuery] = useState("");
   const [tableQuery, setTableQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [withdrawals, setWithdrawals] =
-    useState<AdminWithdrawalRow[]>(initialWithdrawals);
   const [refunds, setRefunds] = useState<AdminRefundRow[]>(initialRefunds);
   const [activeWithdrawalId, setActiveWithdrawalId] = useState<string | null>(
     null,
   );
+  const [withdrawalDetail, setWithdrawalDetail] =
+    useState<AdminWithdrawalRow | null>(null);
   const [activeRefundId, setActiveRefundId] = useState<string | null>(null);
 
+  const {
+    data: withdrawalData,
+    error: withdrawalsError,
+    loading: withdrawalsLoading,
+    reload: reloadWithdrawals,
+  } = useAdminQuery(async () => {
+    const rawRows = await fetchAllPages(async (page, pageSize) => {
+      const result = await getAdminWithdrawals({ page, pageSize });
+      return {
+        rows: asArray(result.withdrawals),
+        totalPages: totalPagesOf(result.meta),
+      };
+    });
+    return rawRows.map(mapWithdrawalRow);
+  }, []);
+
+  const withdrawals: AdminWithdrawalRow[] = useMemo(
+    () => withdrawalData ?? [],
+    [withdrawalData],
+  );
+
   const activeWithdrawal =
-    withdrawals.find((item) => item.id === activeWithdrawalId) ?? null;
+    (withdrawalDetail && withdrawalDetail.id === activeWithdrawalId
+      ? withdrawalDetail
+      : null) ??
+    withdrawals.find((item) => item.id === activeWithdrawalId) ??
+    null;
   const activeRefund = refunds.find((item) => item.id === activeRefundId) ?? null;
+
+  function errorText(err: unknown) {
+    return err instanceof ApiError || err instanceof Error
+      ? err.message
+      : "Something went wrong.";
+  }
+
+  function openWithdrawalReview(id: string) {
+    setActiveWithdrawalId(id);
+    setWithdrawalDetail(null);
+    // Enrich the row with bank / verified-name details when available.
+    void getAdminWithdrawal(id)
+      .then((detail) => {
+        const base = asRecord(detail.withdrawal);
+        setWithdrawalDetail(
+          mapWithdrawalRow({
+            ...base,
+            id: base.id ?? base._id ?? id,
+            bank: detail.bank ?? base.bank,
+            caregiver: detail.caregiver ?? base.caregiver,
+            flags: detail.flags ?? base.flags,
+          }),
+        );
+      })
+      .catch(() => {
+        // Keep the list row if the detail call fails.
+      });
+  }
+
+  async function approveWithdrawal(id: string) {
+    try {
+      await approveAdminWithdrawal(id);
+      appToast.success("Withdrawal approved");
+      setActiveWithdrawalId(null);
+      reloadWithdrawals();
+    } catch (err) {
+      appToast.error(errorText(err));
+    }
+  }
+
+  async function holdWithdrawal(
+    id: string,
+    payload: { reason: string; message: string; sendEmail: boolean },
+  ) {
+    try {
+      await declineAdminWithdrawal(id, payload);
+      appToast.success("Withdrawal held");
+      setActiveWithdrawalId(null);
+      reloadWithdrawals();
+    } catch (err) {
+      appToast.error(errorText(err));
+    }
+  }
 
   const counts = useMemo(
     () => ({
@@ -348,6 +440,15 @@ export function AdminTransactionsView() {
             </div>
           </div>
 
+          {tab === "withdrawals" && withdrawalsError ? (
+            <div className="border-b border-[#E8EEF5] px-5 py-3">
+              <AdminInlineError
+                message={withdrawalsError}
+                onRetry={reloadWithdrawals}
+              />
+            </div>
+          ) : null}
+
           <div className="overflow-x-auto">
             {tab === "payments" ? (
               <PaymentsTable rows={paymentRows} />
@@ -355,7 +456,9 @@ export function AdminTransactionsView() {
             {tab === "withdrawals" ? (
               <WithdrawalsTable
                 rows={withdrawalRows}
-                onReview={(id) => setActiveWithdrawalId(id)}
+                onReview={openWithdrawalReview}
+                loading={withdrawalsLoading}
+                failed={Boolean(withdrawalsError)}
               />
             ) : null}
             {tab === "refunds" ? (
@@ -379,25 +482,11 @@ export function AdminTransactionsView() {
         onClose={() => setActiveWithdrawalId(null)}
         onApproveAnyway={() => {
           if (!activeWithdrawal) return;
-          setWithdrawals((rows) =>
-            rows.map((row) =>
-              row.id === activeWithdrawal.id
-                ? { ...row, status: "paid" as WithdrawalStatus, warning: undefined }
-                : row,
-            ),
-          );
-          setActiveWithdrawalId(null);
+          void approveWithdrawal(activeWithdrawal.id);
         }}
-        onHold={() => {
+        onHold={(payload) => {
           if (!activeWithdrawal) return;
-          setWithdrawals((rows) =>
-            rows.map((row) =>
-              row.id === activeWithdrawal.id
-                ? { ...row, status: "held" as WithdrawalStatus }
-                : row,
-            ),
-          );
-          setActiveWithdrawalId(null);
+          void holdWithdrawal(activeWithdrawal.id, payload);
         }}
       />
 
@@ -495,9 +584,13 @@ function PaymentsTable({
 function WithdrawalsTable({
   rows,
   onReview,
+  loading,
+  failed,
 }: {
   rows: AdminWithdrawalRow[];
   onReview: (id: string) => void;
+  loading: boolean;
+  failed: boolean;
 }) {
   return (
     <table className="min-w-full text-left text-sm">
@@ -555,7 +648,16 @@ function WithdrawalsTable({
           );
         })}
         {rows.length === 0 ? (
-          <EmptyRow colSpan={6} label="No withdrawals match these filters." />
+          <EmptyRow
+            colSpan={6}
+            label={
+              loading
+                ? "Loading withdrawals…"
+                : failed
+                  ? "No withdrawals to show."
+                  : "No withdrawals match these filters."
+            }
+          />
         ) : null}
       </tbody>
     </table>

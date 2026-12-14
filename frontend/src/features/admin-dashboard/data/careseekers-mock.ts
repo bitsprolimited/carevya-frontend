@@ -127,7 +127,7 @@ export const careseekerSortOptions = [
 ] as const;
 
 export const careseekerResetReasons = [
-  "Grace asked for help",
+  "Careseeker asked for help",
   "Suspected account compromise",
   "Could not sign in after device change",
   "Other",

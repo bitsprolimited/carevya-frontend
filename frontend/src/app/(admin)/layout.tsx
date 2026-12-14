@@ -1,3 +1,5 @@
+import { AdminAuthGate } from "@/features/admin-dashboard/components/admin-auth-gate";
+
 export const revalidate = 60;
 
 export default function AdminLayout({
@@ -5,5 +7,5 @@ export default function AdminLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  return <>{children}</>;
+  return <AdminAuthGate>{children}</AdminAuthGate>;
 }

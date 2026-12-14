@@ -14,13 +14,119 @@ import {
   onCallSafetyLeadOptions,
   payoutTimeOptions,
   requestResponseWindowOptions,
-  settingsLastChangedLabel,
   urgentReportResponseOptions,
   withdrawalFeeOptions,
   type AdminSettingsState,
 } from "@/features/admin-dashboard/data/settings-mock";
+import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import {
+  asRecord,
+  formatDateLabel,
+  num,
+} from "@/features/admin-dashboard/services/admin-mappers";
+import {
+  getAdminSettings,
+  updateAdminSettings,
+} from "@/features/admin-dashboard/services/admin-misc-service";
+import type {
+  AdminSettingsData,
+  AdminSettingsPatch,
+} from "@/features/admin-dashboard/services/admin-types";
+import { pickText } from "@/features/admin-dashboard/services/admin-view-mappers";
+import { ApiError } from "@/lib/api";
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+
+function dayLabel(days: number) {
+  return `${days} day${days === 1 ? "" : "s"}`;
+}
+
+function settingsFromApi(data: AdminSettingsData): AdminSettingsState {
+  const source = asRecord(data.settings ?? data);
+  const fallback = defaultAdminSettings;
+  const text = (key: keyof AdminSettingsState, fallbackValue: string) =>
+    pickText(source, [key], fallbackValue);
+  const flag = (key: keyof AdminSettingsState, fallbackValue: boolean) =>
+    typeof source[key] === "boolean" ? (source[key] as boolean) : fallbackValue;
+  const areas = Array.isArray(source.serviceAreas)
+    ? source.serviceAreas
+        .map((item: unknown) =>
+          typeof item === "string"
+            ? item
+            : pickText(asRecord(item), ["name", "label"]),
+        )
+        .filter(Boolean)
+    : fallback.serviceAreas;
+  return {
+    commission:
+      source.commissionPercent !== undefined && source.commissionPercent !== null
+        ? `${num(source.commissionPercent)}%`
+        : fallback.commission,
+    confirmationWindow:
+      source.confirmationWindowDays !== undefined &&
+      source.confirmationWindowDays !== null
+        ? dayLabel(num(source.confirmationWindowDays))
+        : fallback.confirmationWindow,
+    requestResponseWindow: text(
+      "requestResponseWindow",
+      fallback.requestResponseWindow,
+    ),
+    minimumBookingNotice: text(
+      "minimumBookingNotice",
+      fallback.minimumBookingNotice,
+    ),
+    withdrawalFee: text("withdrawalFee", fallback.withdrawalFee),
+    payoutTime: text("payoutTime", fallback.payoutTime),
+    holdNameMismatches: flag("holdNameMismatches", fallback.holdNameMismatches),
+    approveEveryWithdrawal: flag(
+      "approveEveryWithdrawal",
+      fallback.approveEveryWithdrawal,
+    ),
+    serviceAreas: areas,
+    urgentReportResponse: text(
+      "urgentReportResponse",
+      fallback.urgentReportResponse,
+    ),
+    onCallSafetyLead: text("onCallSafetyLead", fallback.onCallSafetyLead),
+    emailUrgentReports: flag("emailUrgentReports", fallback.emailUrgentReports),
+    emailOverdueVerifications: flag(
+      "emailOverdueVerifications",
+      fallback.emailOverdueVerifications,
+    ),
+    emailFlaggedWithdrawals: flag(
+      "emailFlaggedWithdrawals",
+      fallback.emailFlaggedWithdrawals,
+    ),
+    emailWeeklySummary: flag("emailWeeklySummary", fallback.emailWeeklySummary),
+  };
+}
+
+function leadingNumber(value: string): number | undefined {
+  const parsed = Number.parseFloat(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/** Only fields the admin API accepts are sent; the rest stay UI-only. */
+function patchFromChanges(
+  saved: AdminSettingsState,
+  draft: AdminSettingsState,
+): AdminSettingsPatch {
+  const body: AdminSettingsPatch = {};
+  if (draft.commission !== saved.commission) {
+    const value = leadingNumber(draft.commission);
+    if (value !== undefined) body.commissionPercent = value;
+  }
+  if (draft.confirmationWindow !== saved.confirmationWindow) {
+    const value = leadingNumber(draft.confirmationWindow);
+    if (value !== undefined) body.confirmationWindowDays = value;
+  }
+  return body;
+}
+
+function withCurrent(options: readonly string[], current: string) {
+  return options.includes(current) ? options : [current, ...options];
+}
 
 function SettingsCard({
   title,
@@ -81,10 +187,33 @@ function SettingSelect({
 }
 
 export function AdminSettingsView() {
-  const [saved, setSaved] = useState<AdminSettingsState>(defaultAdminSettings);
-  const [draft, setDraft] = useState<AdminSettingsState>(defaultAdminSettings);
+  const { data, error, loading, reload } = useAdminQuery(
+    () => getAdminSettings(),
+    [],
+  );
+  const [savedOverride, setSavedOverride] = useState<AdminSettingsState | null>(
+    null,
+  );
+  const [edits, setEdits] = useState<Partial<AdminSettingsState>>({});
+  const [saving, setSaving] = useState(false);
   const [areaDraft, setAreaDraft] = useState("");
   const [addingArea, setAddingArea] = useState(false);
+
+  const loaded = useMemo(() => (data ? settingsFromApi(data) : null), [data]);
+  const saved: AdminSettingsState =
+    savedOverride ?? loaded ?? defaultAdminSettings;
+  const draft: AdminSettingsState = useMemo(
+    () => ({ ...saved, ...edits }),
+    [saved, edits],
+  );
+
+  const lastChangedLabel = useMemo(() => {
+    const source = asRecord(asRecord(data).settings ?? data);
+    const when = source.updatedAt ?? source.lastChangedAt;
+    if (!when) return "";
+    const who = pickText(source, ["updatedByName", "updatedBy", "lastChangedBy"]);
+    return `Last changed${who ? ` by ${who}` : ""} on ${formatDateLabel(when)}`;
+  }, [data]);
 
   const dirty = useMemo(
     () => JSON.stringify(draft) !== JSON.stringify(saved),
@@ -95,20 +224,36 @@ export function AdminSettingsView() {
     key: K,
     value: AdminSettingsState[K],
   ) {
-    setDraft((current) => ({ ...current, [key]: value }));
+    setEdits((current) => ({ ...current, [key]: value }));
   }
 
   function discard() {
-    setDraft(saved);
+    setEdits({});
     setAddingArea(false);
     setAreaDraft("");
   }
 
-  function save() {
-    setSaved(draft);
-    setAddingArea(false);
-    setAreaDraft("");
-    appToast.success("Settings saved");
+  async function save() {
+    setSaving(true);
+    try {
+      const body = patchFromChanges(saved, draft);
+      if (Object.keys(body).length > 0) {
+        await updateAdminSettings(body);
+      }
+      setSavedOverride(draft);
+      setEdits({});
+      setAddingArea(false);
+      setAreaDraft("");
+      appToast.success("Settings saved");
+    } catch (err) {
+      appToast.error(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : "Could not save settings.",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   function addArea() {
@@ -140,7 +285,14 @@ export function AdminSettingsView() {
               title="Settings"
               subtitle="Rules for how the marketplace works"
             />
-            <p className="mt-2 text-sm text-navy/45">{settingsLastChangedLabel}</p>
+            {lastChangedLabel ? (
+              <p className="mt-2 text-sm text-navy/45">{lastChangedLabel}</p>
+            ) : loading ? (
+              <p className="mt-2 text-sm text-navy/45">Loading settings…</p>
+            ) : null}
+            <div className="mt-2">
+              <AdminInlineError message={error} onRetry={reload} />
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -152,8 +304,8 @@ export function AdminSettingsView() {
               Discard
             </Button>
             <Button
-              onClick={save}
-              disabled={!dirty}
+              onClick={() => void save()}
+              disabled={!dirty || saving || !loaded}
               className="rounded-full"
             >
               Save changes
@@ -171,28 +323,28 @@ export function AdminSettingsView() {
                 label="CareVYA commission"
                 description="Kept from the agreed price when care is confirmed."
                 value={draft.commission}
-                options={commissionOptions}
+                options={withCurrent(commissionOptions, draft.commission)}
                 onChange={(value) => patch("commission", value)}
               />
               <SettingSelect
                 label="Confirmation window"
                 description="Days a careseeker has to confirm care or raise an issue."
                 value={draft.confirmationWindow}
-                options={confirmationWindowOptions}
+                options={withCurrent(confirmationWindowOptions, draft.confirmationWindow)}
                 onChange={(value) => patch("confirmationWindow", value)}
               />
               <SettingSelect
                 label="Request response window"
                 description="Time a caregiver has to accept or decline a request."
                 value={draft.requestResponseWindow}
-                options={requestResponseWindowOptions}
+                options={withCurrent(requestResponseWindowOptions, draft.requestResponseWindow)}
                 onChange={(value) => patch("requestResponseWindow", value)}
               />
               <SettingSelect
                 label="Minimum booking notice"
                 description="How soon care can start after a request."
                 value={draft.minimumBookingNotice}
-                options={minimumBookingNoticeOptions}
+                options={withCurrent(minimumBookingNoticeOptions, draft.minimumBookingNotice)}
                 onChange={(value) => patch("minimumBookingNotice", value)}
               />
             </SettingsCard>
@@ -202,14 +354,14 @@ export function AdminSettingsView() {
                 label="Withdrawal fee"
                 description="What caregivers pay to withdraw their balance."
                 value={draft.withdrawalFee}
-                options={withdrawalFeeOptions}
+                options={withCurrent(withdrawalFeeOptions, draft.withdrawalFee)}
                 onChange={(value) => patch("withdrawalFee", value)}
               />
               <SettingSelect
                 label="Payout time"
                 description="When approved withdrawals reach the bank."
                 value={draft.payoutTime}
-                options={payoutTimeOptions}
+                options={withCurrent(payoutTimeOptions, draft.payoutTime)}
                 onChange={(value) => patch("payoutTime", value)}
               />
               <Toggle
@@ -291,14 +443,14 @@ export function AdminSettingsView() {
                 label="Urgent report response"
                 description="Time to call the people involved."
                 value={draft.urgentReportResponse}
-                options={urgentReportResponseOptions}
+                options={withCurrent(urgentReportResponseOptions, draft.urgentReportResponse)}
                 onChange={(value) => patch("urgentReportResponse", value)}
               />
               <SettingSelect
                 label="On-call safety lead"
                 description="Gets a call for every urgent report."
                 value={draft.onCallSafetyLead}
-                options={onCallSafetyLeadOptions}
+                options={withCurrent(onCallSafetyLeadOptions, draft.onCallSafetyLead)}
                 onChange={(value) => patch("onCallSafetyLead", value)}
               />
             </SettingsCard>

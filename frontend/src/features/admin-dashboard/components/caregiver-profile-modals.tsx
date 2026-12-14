@@ -212,9 +212,7 @@ export function SuspendCaregiverModal({
 }) {
   const [reason, setReason] = useState<string>(suspendReasons[0]);
   const [until, setUntil] = useState<string>(suspendUntilOptions[0]);
-  const [message, setMessage] = useState(
-    `Hi ${firstName}, your First Aid & CPR certificate expired in June. Upload a valid one from your profile and we'll lift the suspension within 24 hrs.`,
-  );
+  const [message, setMessage] = useState("");
   const [notifyCareseekers, setNotifyCareseekers] = useState(true);
 
   return (

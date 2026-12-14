@@ -7,115 +7,101 @@ import {
   SendHorizontal,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { AdminAccountControls } from "@/features/admin-dashboard/components/admin-account-controls";
+import {
+  AdminDetailError,
+  AdminDetailLoading,
+} from "@/features/admin-dashboard/components/admin-detail-state";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { TurnIntoReportModal } from "@/features/admin-dashboard/components/support-modals";
+import { useAdminAction } from "@/features/admin-dashboard/hooks/use-admin-action";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import { mapSupportConversation } from "@/features/admin-dashboard/services/admin-detail-mappers";
+import { asArray } from "@/features/admin-dashboard/services/admin-mappers";
 import {
-  getSupportConversation,
-  getSupportConversations,
-  type SupportConversation,
-  type SupportMessage,
-} from "@/features/admin-dashboard/data/support-mock";
-import { appToast } from "@/lib/toast";
+  convertAdminSupportToReport,
+  getAdminSupportConversation,
+  getAdminSupportConversations,
+  markAdminSupportRead,
+  postAdminSupportMessage,
+  resolveAdminSupportConversation,
+} from "@/features/admin-dashboard/services/admin-support-service";
+import { mapSupportRow } from "@/features/admin-dashboard/services/admin-view-mappers";
 import { cn } from "@/lib/utils";
 
 export function AdminSupportConversationView({ id }: { id: string }) {
-  const seed = getSupportConversation(id);
-  const conversations = getSupportConversations();
-  const [activeId, setActiveId] = useState(seed?.id ?? id);
-  const [threads, setThreads] = useState<SupportConversation[]>(() => {
-    if (!seed) return conversations;
-    if (conversations.some((item) => item.id === seed.id)) return conversations;
-    return [seed, ...conversations];
-  });
+  const { data, error, loading, reload } = useAdminQuery(async () => {
+    const [detail, list] = await Promise.all([
+      getAdminSupportConversation(id),
+      getAdminSupportConversations({ limit: 50 }).catch(() => null),
+    ]);
+    return {
+      conversation: mapSupportConversation(detail, id),
+      inbox: asArray(list?.items).map(mapSupportRow),
+    };
+  }, [id]);
+  const { run } = useAdminAction(reload);
+  const conversation = data?.conversation ?? null;
+  const inbox = data?.inbox;
   const [listQuery, setListQuery] = useState("");
   const [draft, setDraft] = useState("");
   const [reportOpen, setReportOpen] = useState(false);
 
-  const conversation =
-    threads.find((item) => item.id === activeId) ?? seed ?? null;
+  const unread = conversation?.unread ?? false;
+  useEffect(() => {
+    if (unread) void markAdminSupportRead(id).catch(() => undefined);
+  }, [id, unread]);
 
   const filteredList = useMemo(() => {
     const q = listQuery.trim().toLowerCase();
-    if (!q) return threads;
-    return threads.filter(
-      (item) =>
-        item.userName.toLowerCase().includes(q) ||
-        item.preview.toLowerCase().includes(q),
-    );
-  }, [threads, listQuery]);
+    return (inbox ?? []).filter((item) => {
+      const open = item.status !== "closed" && item.status !== "solved";
+      if (!open && item.id !== id) return false;
+      if (!q) return true;
+      return (
+        item.fromName.toLowerCase().includes(q) ||
+        item.subject.toLowerCase().includes(q)
+      );
+    });
+  }, [inbox, listQuery, id]);
 
   if (!conversation) {
+    if (loading) {
+      return (
+        <AdminDetailLoading
+          title="Support inbox"
+          subtitle="Loading conversation…"
+        />
+      );
+    }
     return (
-      <AdminShell>
-        <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-navy">
-                Support inbox
-              </h1>
-              <p className="mt-1 text-sm text-navy/55">Conversation not found.</p>
-            </div>
-            <AdminAccountControls showName />
-          </div>
-          <div className="rounded-2xl border border-dashed border-[#D7E0EA] bg-white px-6 py-16 text-center">
-            <p className="text-sm text-navy/50">No conversation for this id.</p>
-            <Link
-              href="/admin/support"
-              className="mt-4 inline-flex text-sm font-medium text-brand-blue hover:underline"
-            >
-              Back to inbox
-            </Link>
-          </div>
-        </div>
-      </AdminShell>
+      <AdminDetailError
+        title="Support inbox"
+        subtitle="We couldn't load this conversation."
+        message={error ?? "No conversation for this id."}
+        backHref="/admin/support"
+        backLabel="Back to inbox"
+        onRetry={reload}
+      />
     );
   }
 
-  function sendReply() {
+  async function sendReply() {
     const body = draft.trim();
-    if (!body || !conversation) return;
-    const next: SupportMessage = {
-      id: `local-${Date.now()}`,
-      from: "admin",
-      authorName: "Adaeze",
-      body,
-      timeLabel: "Just now",
-    };
-    setThreads((rows) =>
-      rows.map((row) =>
-        row.id === conversation.id
-          ? {
-              ...row,
-              messages: [...row.messages, next],
-              preview: body,
-              timeLabel: "Just now",
-              statusLabel: "Pending",
-              statusTone: "pending",
-            }
-          : row,
-      ),
-    );
-    setDraft("");
+    if (!body) return;
+    const ok = await run(() => postAdminSupportMessage(id, { body }));
+    if (ok) setDraft("");
   }
 
   function markSolved() {
     const current = conversation;
     if (!current) return;
-    setThreads((rows) =>
-      rows.map((row) =>
-        row.id === current.id
-          ? {
-              ...row,
-              statusLabel: "Solved",
-              statusTone: "solved",
-            }
-          : row,
-      ),
+    void run(
+      () => resolveAdminSupportConversation(id),
+      `Marked ${current.userFirstName}'s ticket as solved`,
     );
-    appToast.success(`Marked ${current.userFirstName}'s ticket as solved`);
   }
 
   return (
@@ -166,9 +152,8 @@ export function AdminSupportConversationView({ id }: { id: string }) {
                 const active = item.id === conversation.id;
                 return (
                   <li key={item.id}>
-                    <button
-                      type="button"
-                      onClick={() => setActiveId(item.id)}
+                    <Link
+                      href={`/admin/support/${item.id}`}
                       className={cn(
                         "flex w-full items-start gap-3 border-b border-[#F1F5F9] px-4 py-3 text-left transition-colors",
                         active
@@ -177,7 +162,7 @@ export function AdminSupportConversationView({ id }: { id: string }) {
                       )}
                     >
                       <span className="relative inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-[#EAF2FF] text-[0.625rem] font-bold text-brand-blue">
-                        {item.userInitials}
+                        {item.fromInitials}
                         {item.unread ? (
                           <span className="absolute top-0 right-0 size-2 rounded-full bg-brand-blue ring-2 ring-white" />
                         ) : null}
@@ -185,17 +170,17 @@ export function AdminSupportConversationView({ id }: { id: string }) {
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center justify-between gap-2">
                           <span className="truncate text-sm font-semibold text-navy">
-                            {item.userName}
+                            {item.fromName}
                           </span>
                           <span className="shrink-0 text-[0.6875rem] text-navy/40">
-                            {item.timeLabel}
+                            {item.receivedLabel}
                           </span>
                         </span>
                         <span className="mt-0.5 line-clamp-2 text-xs text-navy/50">
-                          {item.preview}
+                          {item.subject}
                         </span>
                       </span>
-                    </button>
+                    </Link>
                   </li>
                 );
               })}
@@ -285,7 +270,7 @@ export function AdminSupportConversationView({ id }: { id: string }) {
               className="border-t border-[#E8EEF5] px-4 py-3"
               onSubmit={(event) => {
                 event.preventDefault();
-                sendReply();
+                void sendReply();
               }}
             >
               <div className="flex items-center gap-2 rounded-full border border-[#D7E0EA] bg-white px-2 py-1.5">
@@ -385,9 +370,21 @@ export function AdminSupportConversationView({ id }: { id: string }) {
         open={reportOpen}
         conversation={conversation}
         onClose={() => setReportOpen(false)}
-        onCreate={() => {
-          setReportOpen(false);
-          appToast.success("Report created from this conversation");
+        onCreate={async ({ type, booking, priority, summary, holdPayment, notifyUser }) => {
+          const linked = booking !== "No linked booking" && conversation.bookingId;
+          const ok = await run(
+            () =>
+              convertAdminSupportToReport(id, {
+                type,
+                priority,
+                summary,
+                holdPayment,
+                notifyUser,
+                ...(linked ? { bookingId: conversation.bookingId } : {}),
+              }),
+            "Report created from this conversation",
+          );
+          if (ok) setReportOpen(false);
         }}
       />
     </AdminShell>

@@ -2,14 +2,21 @@
 
 import { LayoutGrid, Lock, Phone } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  AdminDetailError,
+  AdminDetailLoading,
+} from "@/features/admin-dashboard/components/admin-detail-state";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
+import type { AdminLovedOneProfile } from "@/features/admin-dashboard/data/careseekers-mock";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import { mapLovedOneProfile } from "@/features/admin-dashboard/services/admin-detail-mappers";
 import {
-  getAdminLovedOneProfile,
-  type AdminLovedOneProfile,
-} from "@/features/admin-dashboard/data/careseekers-mock";
+  getAdminCareseeker,
+  getAdminCareseekerRecipient,
+} from "@/features/admin-dashboard/services/admin-users-service";
 import { cn } from "@/lib/utils";
 
 type LovedOneTab =
@@ -43,31 +50,37 @@ export function AdminLovedOneProfileView({
   careseekerId: string;
   lovedOneId: string;
 }) {
-  const profile = useMemo(
-    () => getAdminLovedOneProfile(careseekerId, lovedOneId),
-    [careseekerId, lovedOneId],
-  );
+  const { data, error, loading, reload } = useAdminQuery(async () => {
+    const [recipient, careseeker] = await Promise.all([
+      getAdminCareseekerRecipient(careseekerId, lovedOneId),
+      getAdminCareseeker(careseekerId).catch(() => null),
+    ]);
+    return mapLovedOneProfile(recipient, careseeker, {
+      careseekerId,
+      lovedOneId,
+    });
+  }, [careseekerId, lovedOneId]);
+  const profile = data;
   const [tab, setTab] = useState<LovedOneTab>("overview");
 
   if (!profile) {
+    if (loading) {
+      return (
+        <AdminDetailLoading
+          title="Careseekers"
+          subtitle="Loading loved one profile…"
+        />
+      );
+    }
     return (
-      <AdminShell>
-        <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
-          <AdminTopbar
-            title="Careseekers"
-            subtitle="Families who book care on CareVYA."
-          />
-          <div className="rounded-2xl border border-dashed border-[#D7E0EA] bg-white px-6 py-16 text-center">
-            <p className="text-sm text-navy/50">Loved one profile not found.</p>
-            <Link
-              href={`/admin/careseekers/${careseekerId}`}
-              className="mt-4 inline-flex text-sm font-medium text-brand-blue hover:underline"
-            >
-              Back to family account
-            </Link>
-          </div>
-        </div>
-      </AdminShell>
+      <AdminDetailError
+        title="Careseekers"
+        subtitle="We couldn't load this loved one."
+        message={error ?? "Loved one profile not found."}
+        backHref={`/admin/careseekers/${careseekerId}`}
+        backLabel="Back to family account"
+        onRetry={reload}
+      />
     );
   }
 

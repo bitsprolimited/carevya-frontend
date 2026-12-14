@@ -5,13 +5,25 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
+import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
 import {
   listStatusStyles,
-  verificationApplicants,
   verificationCareTypeFilters,
   verificationPeriodFilters,
+  type VerificationListItem,
   type VerificationListStatus,
 } from "@/features/admin-dashboard/data/verifications-mock";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import {
+  fetchAllPages,
+  totalPagesOf,
+} from "@/features/admin-dashboard/services/admin-list-utils";
+import { asArray, num } from "@/features/admin-dashboard/services/admin-mappers";
+import { mapVerificationRow } from "@/features/admin-dashboard/services/admin-view-mappers";
+import {
+  getAdminVerifications,
+  getAdminVerificationsSummary,
+} from "@/features/admin-dashboard/services/admin-verifications-service";
 import { cn } from "@/lib/utils";
 
 type TabId = "all" | VerificationListStatus;
@@ -29,27 +41,48 @@ export function AdminVerificationsView() {
   const [careType, setCareType] = useState("all");
   const [period, setPeriod] = useState("this_month");
 
-  const counts = useMemo(() => {
-    const pending = verificationApplicants.filter(
-      (item) => item.status === "pending",
-    ).length;
-    const approved = verificationApplicants.filter(
-      (item) => item.status === "approved",
-    ).length;
-    const rejected = verificationApplicants.filter(
-      (item) => item.status === "rejected",
-    ).length;
+  const { data, error, loading, reload } = useAdminQuery(async () => {
+    const [rawRows, summary] = await Promise.all([
+      fetchAllPages(async (page, pageSize) => {
+        const result = await getAdminVerifications({ page, pageSize });
+        return {
+          rows: asArray(result.verifications),
+          totalPages: totalPagesOf(result.meta),
+        };
+      }),
+      getAdminVerificationsSummary().catch(() => null),
+    ]);
     return {
-      all: verificationApplicants.length,
-      pending,
-      approved,
-      rejected,
+      applicants: rawRows.map(mapVerificationRow),
+      summary: summary?.counts ?? null,
     };
   }, []);
 
+  const applicants: VerificationListItem[] = useMemo(
+    () => data?.applicants ?? [],
+    [data],
+  );
+
+  const counts = useMemo(() => {
+    const computed = {
+      all: applicants.length,
+      pending: applicants.filter((item) => item.status === "pending").length,
+      approved: applicants.filter((item) => item.status === "approved").length,
+      rejected: applicants.filter((item) => item.status === "rejected").length,
+    };
+    const summary = data?.summary;
+    if (!summary) return computed;
+    return {
+      all: num(summary.all, computed.all),
+      pending: num(summary.pending, computed.pending),
+      approved: num(summary.approved, computed.approved),
+      rejected: num(summary.rejected, computed.rejected),
+    };
+  }, [applicants, data]);
+
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return verificationApplicants.filter((item) => {
+    return applicants.filter((item) => {
       if (tab !== "all" && item.status !== tab) return false;
       if (careType !== "all") {
         const label =
@@ -68,7 +101,7 @@ export function AdminVerificationsView() {
         item.careType.toLowerCase().includes(q)
       );
     });
-  }, [tab, query, careType, period]);
+  }, [applicants, tab, query, careType, period]);
 
   return (
     <AdminShell>
@@ -157,6 +190,12 @@ export function AdminVerificationsView() {
             </div>
           </div>
 
+          {error ? (
+            <div className="border-b border-[#E8EEF5] px-5 py-3">
+              <AdminInlineError message={error} onRetry={reload} />
+            </div>
+          ) : null}
+
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-sm">
               <thead className="bg-[#F8FAFC] text-[0.6875rem] tracking-wide text-navy/45 uppercase">
@@ -242,7 +281,11 @@ export function AdminVerificationsView() {
                       colSpan={6}
                       className="px-5 py-12 text-center text-sm text-navy/45"
                     >
-                      No applicants match these filters.
+                      {loading
+                        ? "Loading applicants…"
+                        : error
+                          ? "No applicants to show."
+                          : "No applicants match these filters."}
                     </td>
                   </tr>
                 ) : null}

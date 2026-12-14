@@ -13,12 +13,22 @@ import Link from "next/link";
 import { useMemo, useState, type ComponentType } from "react";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
-import {
-  adminNotifications,
-  type AdminNotificationCategory,
-  type AdminNotificationItem,
-  type AdminNotificationTone,
+import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
+import type {
+  AdminNotificationCategory,
+  AdminNotificationItem,
+  AdminNotificationTone,
 } from "@/features/admin-dashboard/data/notifications-mock";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import { asArray } from "@/features/admin-dashboard/services/admin-mappers";
+import {
+  getAdminNotifications,
+  markAdminNotificationRead,
+  markAllAdminNotificationsRead,
+} from "@/features/admin-dashboard/services/admin-misc-service";
+import { mapNotificationRow } from "@/features/admin-dashboard/services/admin-view-mappers";
+import { ApiError } from "@/lib/api";
+import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 type TabId = "all" | "unread" | "verifications" | "reports" | "payments";
@@ -59,9 +69,21 @@ function matchesTab(item: AdminNotificationItem, tab: TabId) {
 }
 
 export function AdminNotificationsView() {
-  const [items, setItems] = useState(adminNotifications);
+  const { data, error, loading, reload } = useAdminQuery(async () => {
+    const result = await getAdminNotifications();
+    return asArray(result.items).map(mapNotificationRow);
+  }, []);
+  const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
   const [tab, setTab] = useState<TabId>("all");
   const [query, setQuery] = useState("");
+
+  const items: AdminNotificationItem[] = useMemo(
+    () =>
+      (data ?? []).map((item) =>
+        readIds.has(item.id) ? { ...item, unread: false } : item,
+      ),
+    [data, readIds],
+  );
 
   const counts = useMemo(() => {
     return {
@@ -100,16 +122,31 @@ export function AdminNotificationsView() {
       .filter((group) => group.items.length > 0);
   }, [filtered]);
 
-  function markAllRead() {
-    setItems((rows) => rows.map((item) => ({ ...item, unread: false })));
+  async function markAllRead() {
+    try {
+      await markAllAdminNotificationsRead();
+      setReadIds(new Set());
+      reload();
+    } catch (err) {
+      appToast.error(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : "Could not mark notifications as read.",
+      );
+    }
   }
 
   function markRead(id: string) {
-    setItems((rows) =>
-      rows.map((item) =>
-        item.id === id ? { ...item, unread: false } : item,
-      ),
-    );
+    const target = items.find((item) => item.id === id);
+    if (!target?.unread) return;
+    setReadIds((current) => new Set(current).add(id));
+    void markAdminNotificationRead(id).catch(() => {
+      setReadIds((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+    });
   }
 
   return (
@@ -166,7 +203,7 @@ export function AdminNotificationsView() {
             </div>
             <button
               type="button"
-              onClick={markAllRead}
+              onClick={() => void markAllRead()}
               disabled={counts.unread === 0}
               className="mb-3 self-start text-sm font-semibold text-brand-blue hover:underline disabled:cursor-not-allowed disabled:opacity-40 lg:mb-0"
             >
@@ -175,6 +212,7 @@ export function AdminNotificationsView() {
           </div>
 
           <div className="space-y-6 px-4 py-5 sm:px-5">
+            <AdminInlineError message={error} onRetry={reload} />
             {groups.map((group) => (
               <div key={group.dayGroup}>
                 <h2 className="mb-3 text-sm font-semibold text-navy/45">
@@ -229,7 +267,11 @@ export function AdminNotificationsView() {
             {groups.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-[#D7E0EA] px-6 py-16 text-center">
                 <p className="text-sm text-navy/45">
-                  No notifications match these filters.
+                  {loading
+                    ? "Loading notifications…"
+                    : error
+                      ? "No notifications to show."
+                      : "No notifications match these filters."}
                 </p>
               </div>
             ) : null}

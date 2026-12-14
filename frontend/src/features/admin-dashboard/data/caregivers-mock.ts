@@ -124,7 +124,7 @@ export const caregiverSortOptions = [
 ] as const;
 
 export const resetPasswordReasons = [
-  "Emeka asked for help.",
+  "Caregiver asked for help.",
   "Suspected account compromise.",
   "Could not sign in after device change.",
   "Other",

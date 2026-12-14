@@ -1,6 +1,11 @@
 export type SupportTicketKind = "help" | "issue";
 export type SupportTicketStatus = "pending" | "in_review" | "waiting_on_admin" | "solved" | "closed";
-export type SupportChannel = "In-app chat" | "Email" | "Report form";
+export type SupportChannel =
+  | "In-app chat"
+  | "Email"
+  | "Report form"
+  | "WhatsApp"
+  | "Phone";
 
 export type SupportListItem = {
   id: string;

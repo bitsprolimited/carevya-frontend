@@ -5,12 +5,24 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
+import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
 import {
-  supportInboxList,
   supportSortOptions,
   supportTicketStatusStyles,
+  type SupportListItem,
   type SupportTicketStatus,
 } from "@/features/admin-dashboard/data/support-mock";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import {
+  fetchAllPages,
+  totalPagesOf,
+} from "@/features/admin-dashboard/services/admin-list-utils";
+import { asArray, num } from "@/features/admin-dashboard/services/admin-mappers";
+import {
+  getAdminSupportConversations,
+  getAdminSupportSummary,
+} from "@/features/admin-dashboard/services/admin-support-service";
+import { mapSupportRow } from "@/features/admin-dashboard/services/admin-view-mappers";
 import { cn } from "@/lib/utils";
 
 type TabId = "open" | "help" | "issue" | "closed";
@@ -31,29 +43,45 @@ export function AdminSupportView() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("newest");
 
+  const { data, error, loading, reload } = useAdminQuery(async () => {
+    const [rawRows, summary] = await Promise.all([
+      fetchAllPages(async (page, limit) => {
+        const result = await getAdminSupportConversations({ page, limit });
+        return {
+          rows: asArray(result.items),
+          totalPages: totalPagesOf(result.pagination ?? result.meta),
+        };
+      }),
+      getAdminSupportSummary().catch(() => null),
+    ]);
+    return { items: rawRows.map(mapSupportRow), summary };
+  }, []);
+
+  const inbox: SupportListItem[] = useMemo(() => data?.items ?? [], [data]);
+
   const counts = useMemo(() => {
-    const open = supportInboxList.filter((item) => isOpenStatus(item.status))
-      .length;
-    const help = supportInboxList.filter(
+    const open = inbox.filter((item) => isOpenStatus(item.status)).length;
+    const help = inbox.filter(
       (item) => item.kind === "help" && isOpenStatus(item.status),
     ).length;
-    const issue = supportInboxList.filter(
+    const issue = inbox.filter(
       (item) => item.kind === "issue" && isOpenStatus(item.status),
     ).length;
-    const closed = supportInboxList.filter(
+    const closed = inbox.filter(
       (item) => item.status === "closed" || item.status === "solved",
     ).length;
+    const summary = data?.summary;
     return {
-      open: Math.max(open, 9),
-      help: Math.max(help, 6),
-      issue: Math.max(issue, 3),
-      closed: Math.max(closed, 128),
+      open: summary ? num(summary.open, open) : open,
+      help,
+      issue,
+      closed: summary ? num(summary.resolved, closed) : closed,
     };
-  }, []);
+  }, [inbox, data]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let filtered = supportInboxList.filter((item) => {
+    let filtered = inbox.filter((item) => {
       if (tab === "open" && !isOpenStatus(item.status)) return false;
       if (tab === "help" && !(item.kind === "help" && isOpenStatus(item.status)))
         return false;
@@ -77,13 +105,11 @@ export function AdminSupportView() {
       );
     });
 
-    filtered = [...filtered].sort((a, b) => {
-      if (sort === "oldest") return a.receivedLabel.localeCompare(b.receivedLabel);
-      return b.receivedLabel.localeCompare(a.receivedLabel);
-    });
+    // API returns newest first; reverse for "oldest".
+    if (sort === "oldest") filtered = [...filtered].reverse();
 
     return filtered;
-  }, [tab, query, sort]);
+  }, [inbox, tab, query, sort]);
 
   return (
     <AdminShell>
@@ -150,6 +176,12 @@ export function AdminSupportView() {
               </label>
             </div>
           </div>
+
+          {error ? (
+            <div className="border-b border-[#E8EEF5] px-5 py-3">
+              <AdminInlineError message={error} onRetry={reload} />
+            </div>
+          ) : null}
 
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-sm">
@@ -225,7 +257,11 @@ export function AdminSupportView() {
                       colSpan={6}
                       className="px-5 py-12 text-center text-sm text-navy/45"
                     >
-                      No messages match these filters.
+                      {loading
+                        ? "Loading messages…"
+                        : error
+                          ? "No messages to show."
+                          : "No messages match these filters."}
                     </td>
                   </tr>
                 ) : null}

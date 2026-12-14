@@ -12,13 +12,22 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
+import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
 import {
-  adminCaregiverList,
   caregiverCareTypeFilters,
   caregiverSortOptions,
   caregiverStatusStyles,
+  type AdminCaregiverListItem,
   type AdminCaregiverStatus,
 } from "@/features/admin-dashboard/data/caregivers-mock";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import {
+  fetchAllPages,
+  totalPagesOf,
+} from "@/features/admin-dashboard/services/admin-list-utils";
+import { asArray } from "@/features/admin-dashboard/services/admin-mappers";
+import { getAdminCaregivers } from "@/features/admin-dashboard/services/admin-users-service";
+import { mapCaregiverRow } from "@/features/admin-dashboard/services/admin-view-mappers";
 import { cn } from "@/lib/utils";
 
 type TabId = "all" | AdminCaregiverStatus;
@@ -39,25 +48,38 @@ export function AdminCaregiversView() {
   const [pageSize, setPageSize] = useState(9);
   const [jumpPage, setJumpPage] = useState("");
 
+  const { data, error, loading, reload } = useAdminQuery(async () => {
+    const rawRows = await fetchAllPages(async (nextPage, size) => {
+      const result = await getAdminCaregivers({ page: nextPage, pageSize: size });
+      return {
+        rows: asArray(result.caregivers),
+        totalPages: totalPagesOf(result.meta),
+      };
+    });
+    return rawRows.map(mapCaregiverRow);
+  }, []);
+
+  const caregivers: AdminCaregiverListItem[] = useMemo(() => data ?? [], [data]);
+
   const counts = useMemo(() => {
-    const active = adminCaregiverList.filter((item) => item.status === "active").length;
-    const suspended = adminCaregiverList.filter(
+    const active = caregivers.filter((item) => item.status === "active").length;
+    const suspended = caregivers.filter(
       (item) => item.status === "suspended",
     ).length;
-    const deactivated = adminCaregiverList.filter(
+    const deactivated = caregivers.filter(
       (item) => item.status === "deactivated",
     ).length;
     return {
-      all: adminCaregiverList.length,
+      all: caregivers.length,
       active,
       suspended,
       deactivated,
     };
-  }, []);
+  }, [caregivers]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let rows = adminCaregiverList.filter((item) => {
+    let rows = caregivers.filter((item) => {
       if (tab !== "all" && item.status !== tab) return false;
       if (careType !== "all") {
         const label =
@@ -83,12 +105,13 @@ export function AdminCaregiversView() {
         return bv - av;
       }
       if (sort === "bookings") return b.bookings - a.bookings;
-      if (sort === "oldest") return a.name.localeCompare(b.name);
-      return b.name.localeCompare(a.name) * -1;
+      return 0;
     });
+    // API returns newest first; keep that order for "newest".
+    if (sort === "oldest") rows = [...rows].reverse();
 
     return rows;
-  }, [tab, query, careType, sort]);
+  }, [caregivers, tab, query, careType, sort]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -208,6 +231,12 @@ export function AdminCaregiversView() {
             </div>
           </div>
 
+          {error ? (
+            <div className="border-b border-[#E8EEF5] px-5 py-3">
+              <AdminInlineError message={error} onRetry={reload} />
+            </div>
+          ) : null}
+
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-sm">
               <thead className="bg-[#F8FAFC] text-[0.6875rem] tracking-wide text-navy/45 uppercase">
@@ -281,7 +310,11 @@ export function AdminCaregiversView() {
                       colSpan={6}
                       className="px-5 py-12 text-center text-sm text-navy/45"
                     >
-                      No caregivers match these filters.
+                      {loading
+                        ? "Loading caregivers…"
+                        : error
+                          ? "No caregivers to show."
+                          : "No caregivers match these filters."}
                     </td>
                   </tr>
                 ) : null}

@@ -1,15 +1,18 @@
 "use client";
 
 import type { ReactNode } from "react";
-import {
-  adminBookingStatus,
-  adminBookingValueSeries,
-  adminBookingValueSummary,
-  adminCareTypeShares,
-  adminSignupSeries,
-  adminTopAreas,
+import type {
+  AdminBookingStatusSlice,
+  AdminBookingValuePoint,
+  AdminCareTypeShare,
+  AdminSignupMonth,
+  AdminTopArea,
 } from "@/features/admin-dashboard/data/mock";
 import { cn } from "@/lib/utils";
+
+function EmptyChart({ label = "No data for this period." }: { label?: string }) {
+  return <p className="mt-6 text-sm text-navy/45">{label}</p>;
+}
 
 function Card({
   title,
@@ -33,9 +36,16 @@ function Card({
   );
 }
 
-export function BookingValueChart() {
-  const series = adminBookingValueSeries;
-  const max = Math.max(...series.map((point) => point.value));
+export function BookingValueChart({
+  series,
+  totalPaidLabel,
+  changeLabel,
+}: {
+  series: AdminBookingValuePoint[];
+  totalPaidLabel: string;
+  changeLabel: string;
+}) {
+  const max = Math.max(1, ...series.map((point) => point.value));
   const width = 320;
   const height = 140;
   const padX = 8;
@@ -59,15 +69,18 @@ export function BookingValueChart() {
         <div>
           <p className="text-[0.6875rem] text-navy/45">Total paid</p>
           <p className="text-xl font-bold tracking-tight text-navy">
-            {adminBookingValueSummary.totalPaidLabel}
+            {totalPaidLabel}
           </p>
         </div>
-        <p className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
-          {adminBookingValueSummary.changeLabel}
-        </p>
+        {changeLabel ? (
+          <p className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
+            {changeLabel}
+          </p>
+        ) : null}
       </div>
 
-      <div className="relative mt-4">
+      {series.length === 0 ? <EmptyChart /> : null}
+      <div className={cn("relative mt-4", series.length === 0 && "hidden")}>
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="h-36 w-full"
@@ -127,21 +140,30 @@ export function BookingValueChart() {
   );
 }
 
-export function BookingStatusChart() {
+export function BookingStatusChart({
+  slices,
+}: {
+  slices: AdminBookingStatusSlice[];
+}) {
+  const adminBookingStatus = slices;
   const total = adminBookingStatus.reduce((sum, item) => sum + item.count, 0);
   const radius = 54;
   const circumference = 2 * Math.PI * radius;
-  let offset = 0;
+  const startOffsets = adminBookingStatus.map((_, index) =>
+    adminBookingStatus
+      .slice(0, index)
+      .reduce((sum, item) => sum + (item.percent / 100) * circumference, 0),
+  );
 
   return (
     <Card title="Booking status" className="min-h-[17rem]">
+      {adminBookingStatus.length === 0 ? <EmptyChart /> : null}
       <div className="mt-4 flex items-center gap-5">
         <div className="relative size-[8.5rem] shrink-0">
           <svg viewBox="0 0 140 140" className="size-full -rotate-90">
-            {adminBookingStatus.map((slice) => {
+            {adminBookingStatus.map((slice, index) => {
               const length = (slice.percent / 100) * circumference;
-              const dashOffset = -offset;
-              offset += length;
+              const dashOffset = -(startOffsets[index] ?? 0);
               return (
                 <circle
                   key={slice.id}
@@ -191,8 +213,10 @@ export function BookingStatusChart() {
   );
 }
 
-export function SignupsChart() {
+export function SignupsChart({ series }: { series: AdminSignupMonth[] }) {
+  const adminSignupSeries = series;
   const max = Math.max(
+    1,
     ...adminSignupSeries.flatMap((item) => [
       item.careseekers,
       item.caregivers,
@@ -212,10 +236,11 @@ export function SignupsChart() {
         </span>
       </div>
 
+      {adminSignupSeries.length === 0 ? <EmptyChart /> : null}
       <div className="mt-5 flex h-36 items-end justify-between gap-3">
-        {adminSignupSeries.map((item) => (
+        {adminSignupSeries.map((item, index) => (
           <div
-            key={item.month}
+            key={`${item.month}-${index}`}
             className="flex min-w-0 flex-1 flex-col items-center gap-2"
           >
             <div className="flex h-28 w-full items-end justify-center gap-1">
@@ -242,11 +267,12 @@ export function SignupsChart() {
   );
 }
 
-export function CareTypeChart() {
+export function CareTypeChart({ shares }: { shares: AdminCareTypeShare[] }) {
   return (
     <Card title="Bookings by care type" className="min-h-[17rem]">
+      {shares.length === 0 ? <EmptyChart /> : null}
       <ul className="mt-5 space-y-3.5">
-        {adminCareTypeShares.map((item) => (
+        {shares.map((item) => (
           <li key={item.id}>
             <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
               <span className="font-medium text-navy">{item.label}</span>
@@ -270,13 +296,14 @@ export function CareTypeChart() {
   );
 }
 
-export function TopAreasList() {
-  const max = Math.max(...adminTopAreas.map((area) => area.bookings));
+export function TopAreasList({ areas }: { areas: AdminTopArea[] }) {
+  const max = Math.max(1, ...areas.map((area) => area.bookings));
 
   return (
     <Card title="Top areas" className="min-h-[17rem]">
+      {areas.length === 0 ? <EmptyChart /> : null}
       <ul className="mt-4 space-y-3.5">
-        {adminTopAreas.map((area) => (
+        {areas.map((area) => (
           <li key={area.name}>
             <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
               <span className="font-medium text-navy">{area.name}</span>
