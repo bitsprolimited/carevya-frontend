@@ -9,11 +9,11 @@ import {
   Lock,
   Send,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { SafeImage } from "@/components/ui/safe-image";
 import { useCareRecipientsStore } from "@/features/care-recipients/hooks/use-care-recipients-store";
 import { useHydrated } from "@/hooks/use-hydrated";
 import {
@@ -24,6 +24,7 @@ import {
 } from "@/features/bookings/services/bookings-service";
 import { useBookingsStore } from "@/features/dashboard/hooks/use-bookings-store";
 import type { CaregiverProfile } from "@/features/dashboard/types/caregiver-profile";
+import { ApiError } from "@/lib/api";
 import { appToast } from "@/lib/toast";
 import { assets } from "@/lib/assets";
 import { cn } from "@/lib/utils";
@@ -96,36 +97,82 @@ function formatNaira(amount: number) {
   return `₦${amount.toLocaleString("en-NG")}`;
 }
 
+function todayIsoDate(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+function tomorrowIsoDate(): string {
+  const now = new Date();
+  now.setDate(now.getDate() + 1);
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+function nairaFromBreakdown(
+  caregiver: CaregiverProfile,
+  match: RegExp,
+  fallback: number,
+): number {
+  const row = caregiver.priceBreakdown?.find((item) => match.test(item.label));
+  if (!row?.amountLabel) return fallback;
+  const digits = row.amountLabel.replace(/[^\d]/g, "");
+  const parsed = Number(digits);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 function rateForFrequency(
   caregiver: CaregiverProfile,
   frequency: Frequency,
+  startDate: string,
 ): { amount: number; unit: string; summary: string; endLabel: string } {
-  const liveIn = caregiver.priceAmount || 210_000;
+  const listed = caregiver.priceAmount > 0 ? caregiver.priceAmount : 0;
+  const liveIn = nairaFromBreakdown(
+    caregiver,
+    /live.?in|month/i,
+    listed || 210_000,
+  );
+  const dayRate = nairaFromBreakdown(
+    caregiver,
+    /day/i,
+    listed || 28_000,
+  );
+  const nightRate = nairaFromBreakdown(
+    caregiver,
+    /night/i,
+    listed || 20_000,
+  );
+  const end = new Date(`${startDate}T00:00:00`);
+  end.setMonth(end.getMonth() + 1);
+  end.setDate(end.getDate() - 1);
+  const endLabel = end.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+  });
   switch (frequency) {
     case "Live-in":
       return {
         amount: liveIn,
         unit: "/ month",
-        summary: "1 month live-in · until 14 Nov",
-        endLabel: "Live-in care runs 1 month · 15 Oct – 14 Nov",
+        summary: `1 month live-in · until ${endLabel}`,
+        endLabel: `Live-in care runs 1 month · until ${endLabel}`,
       };
     case "Full day":
       return {
-        amount: 28_000,
+        amount: dayRate,
         unit: "/ day",
         summary: "Full day (10 hrs) · listed day rate",
         endLabel: "Full day care · selected start date",
       };
     case "Overnight":
       return {
-        amount: 20_000,
+        amount: nightRate,
         unit: "/ night",
         summary: "Overnight · listed night rate",
         endLabel: "Overnight care · selected start date",
       };
     case "Part-time":
       return {
-        amount: 18_000,
+        amount: Math.round(dayRate * 0.65) || 18_000,
         unit: "/ day",
         summary: "Part-time · listed day rate",
         endLabel: "Part-time care · selected start date",
@@ -212,12 +259,16 @@ export function BookCaregiverModal({
     )?.id ??
     CARE_TYPE_META[0].id;
   const [careType, setCareType] = useState(initialCareType);
-  const [startDate, setStartDate] = useState("2026-10-15");
+  const [startDate, setStartDate] = useState(tomorrowIsoDate);
   const [startTime, setStartTime] = useState<string>("8:00 AM");
   const [frequency, setFrequency] = useState<Frequency>("Live-in");
   const [submitting, setSubmitting] = useState(false);
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
-  const [calendarMonth, setCalendarMonth] = useState({ year: 2026, month: 9 });
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const next = new Date();
+    next.setDate(next.getDate() + 1);
+    return { year: next.getFullYear(), month: next.getMonth() };
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -226,6 +277,8 @@ export function BookCaregiverModal({
 
   useEffect(() => {
     if (!open) return;
+    const nextStart = tomorrowIsoDate();
+    const next = new Date(`${nextStart}T00:00:00`);
     setStep("form");
     setRecipientId(recipients[0]?.id ?? "");
     setCareType(
@@ -237,13 +290,13 @@ export function BookCaregiverModal({
         )?.id ??
         CARE_TYPE_META[0].id,
     );
-    setStartDate("2026-10-15");
+    setStartDate(nextStart);
     setStartTime("8:00 AM");
     setFrequency(
       caregiver.arrangements.includes("Live-in") ? "Live-in" : "Full day",
     );
     setOpenMenu(null);
-    setCalendarMonth({ year: 2026, month: 9 });
+    setCalendarMonth({ year: next.getFullYear(), month: next.getMonth() });
   }, [open, caregiver, recipients]);
 
   useEffect(() => {
@@ -259,8 +312,8 @@ export function BookCaregiverModal({
 
   const recipient = recipients.find((item) => item.id === recipientId);
   const pricing = useMemo(
-    () => rateForFrequency(caregiver, frequency),
-    [caregiver, frequency],
+    () => rateForFrequency(caregiver, frequency, startDate),
+    [caregiver, frequency, startDate],
   );
 
   const startLabel = `${startDate} · ${startTime}`;
@@ -281,7 +334,18 @@ export function BookCaregiverModal({
   }, [calendarMonth]);
 
   async function handleSubmit() {
-    if (!recipientId) return;
+    if (!recipientId) {
+      appToast.error("Select who the care is for.");
+      return;
+    }
+    if (startDate < todayIsoDate()) {
+      appToast.error("Pick a start date that is today or in the future.");
+      return;
+    }
+    if (!caregiver.id) {
+      appToast.error("This caregiver profile is missing an id.");
+      return;
+    }
     setSubmitting(true);
     try {
       await createBooking({
@@ -291,12 +355,29 @@ export function BookCaregiverModal({
         startDate,
         startTime: TIME_TO_API[startTime] ?? "08:00",
         arrangement: FREQUENCY_TO_API[frequency],
-        agreedPrice: pricing.amount * 100,
+        // API expects kobo (₦15,000 = 1_500_000).
+        agreedPrice: Math.max(1, Math.round(pricing.amount * 100)),
       });
       await refreshBookings();
       setStep("success");
-    } catch {
-      appToast.error("Could not send booking request. Please try again.");
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : "Could not send booking request. Please try again.";
+      if (/caregiver not found/i.test(message)) {
+        appToast.error(
+          "This caregiver isn’t available to book yet. They may still need approval or to turn on accepting requests.",
+        );
+      } else if (/recipient not found/i.test(message)) {
+        appToast.error("That care recipient wasn’t found. Pick another loved one.");
+      } else if (/past/i.test(message)) {
+        appToast.error("Pick a start date that is today or in the future.");
+      } else {
+        appToast.error(message || "Could not send booking request. Please try again.");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -485,11 +566,16 @@ export function BookCaregiverModal({
                       ))}
                     </div>
                     <div className="grid grid-cols-7 gap-1">
-                      {calendarCells.map((cell, index) =>
-                        cell ? (
+                      {calendarCells.map((cell, index) => {
+                        if (!cell) {
+                          return <span key={`empty-${index}`} className="size-8" />;
+                        }
+                        const isPast = cell.iso < todayIsoDate();
+                        return (
                           <button
                             key={cell.iso}
                             type="button"
+                            disabled={isPast}
                             onClick={() => {
                               setStartDate(cell.iso);
                               setOpenMenu(null);
@@ -498,15 +584,15 @@ export function BookCaregiverModal({
                               "inline-flex size-8 items-center justify-center rounded-full text-sm",
                               cell.iso === startDate
                                 ? "bg-brand-blue font-semibold text-white"
-                                : "text-navy hover:bg-surface-soft",
+                                : isPast
+                                  ? "cursor-not-allowed text-navy/25"
+                                  : "text-navy hover:bg-surface-soft",
                             )}
                           >
                             {cell.day}
                           </button>
-                        ) : (
-                          <span key={`empty-${index}`} className="size-8" />
-                        ),
-                      )}
+                        );
+                      })}
                     </div>
                     {frequency === "Live-in" ? (
                       <p className="mt-3 text-xs leading-relaxed text-navy/50">
@@ -625,7 +711,7 @@ export function BookCaregiverModal({
               <div className="relative flex size-24 items-center justify-center">
                 <span className="absolute inset-0 rounded-full bg-[#EAF2FF]" />
                 <span className="relative size-16 overflow-hidden rounded-full border-2 border-white shadow-md">
-                  <Image
+                  <SafeImage
                     src={assets.defaultAvatar}
                     alt=""
                     fill
