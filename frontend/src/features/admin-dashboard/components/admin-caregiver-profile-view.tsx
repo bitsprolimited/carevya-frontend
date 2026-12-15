@@ -78,7 +78,9 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="grid gap-1 border-t border-[#EEF2F7] py-3 first:border-t-0 first:pt-0 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-4">
       <dt className="text-sm text-navy/50">{label}</dt>
-      <dd className="text-sm font-medium text-navy">{value}</dd>
+      <dd className="min-w-0 break-words text-sm font-medium text-navy">
+        {value}
+      </dd>
     </div>
   );
 }
