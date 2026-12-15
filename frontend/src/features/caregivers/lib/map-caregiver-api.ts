@@ -269,6 +269,53 @@ function mapPriceBreakdown(
 export function mapCaregiverDetailToProfile(
   raw: Record<string, unknown>,
 ): CaregiverProfile | null {
+  try {
+    return mapCaregiverDetailToProfileUnsafe(raw);
+  } catch (error) {
+    console.error("Failed to map caregiver profile", error);
+    const id = str(raw.id ?? raw.caregiverId, "");
+    if (!id) return null;
+    const name = str(raw.name ?? raw.fullName, "Caregiver");
+    return {
+      id,
+      name,
+      verified: Boolean(raw.verified),
+      category: "non_clinical",
+      categoryLabel: "Non-clinical care",
+      rating: 0,
+      area: str(raw.area, ""),
+      city: str(raw.city ?? raw.state, "Lagos"),
+      priceLabel: "Price on request",
+      priceAmount: 0,
+      gender: "female",
+      languages: ["English"],
+      imageUrl: str(raw.photoUrl ?? raw.imageUrl, assets.defaultAvatar),
+      saved: Boolean(raw.saved),
+      recipientIds: [],
+      firstName: firstName(name),
+      headline: "Trusted caregiver",
+      reviewCount: 0,
+      yearsExperience: 1,
+      about:
+        "Profile details will appear here once the caregiver completes their profile.",
+      services: ["Non-clinical care"],
+      alsoOffers: [],
+      arrangements: ["Full day"],
+      areasCovered: [str(raw.area, "Lagos")].filter(Boolean),
+      areasNote: "Available in nearby areas — confirm travel in chat.",
+      experience: [],
+      availability: emptyAvailability(),
+      availabilityNote: "Message to confirm exact days and times.",
+      reviews: [],
+      priceBreakdown: [],
+      verification: [],
+    };
+  }
+}
+
+function mapCaregiverDetailToProfileUnsafe(
+  raw: Record<string, unknown>,
+): CaregiverProfile | null {
   const id = str(raw.id ?? raw.caregiverId, "");
   if (!id) return null;
 
@@ -300,28 +347,53 @@ export function mapCaregiverDetailToProfile(
     0;
   const priceNaira = fromKobo > 0 ? koboToNaira(fromKobo) : 15000;
 
+  const labelFromUnknown = (value: unknown, fallback = ""): string => {
+    if (typeof value === "string") return value.trim() || fallback;
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+    if (value && typeof value === "object") {
+      const row = value as Record<string, unknown>;
+      return str(
+        row.label ?? row.name ?? row.title ?? row.type ?? row.key,
+        fallback,
+      );
+    }
+    return fallback;
+  };
+
   const arrangementsRaw = Array.isArray(raw.arrangements)
-    ? (raw.arrangements as string[])
+    ? raw.arrangements
     : Array.isArray(raw.arrangementOptions)
-      ? (raw.arrangementOptions as string[])
+      ? raw.arrangementOptions
       : [];
-  const arrangements = arrangementsRaw.map(
-    (key) => ARRANGEMENT_LABELS[key] ?? key,
-  );
+  const arrangements = arrangementsRaw
+    .map((item) => {
+      if (typeof item === "string") return ARRANGEMENT_LABELS[item] ?? item;
+      const key = labelFromUnknown(item);
+      return ARRANGEMENT_LABELS[key] ?? key;
+    })
+    .filter(Boolean);
 
-  const services = Array.isArray(raw.services)
-    ? (raw.services as string[]).map(String)
-    : Array.isArray(raw.specializations)
-      ? (raw.specializations as string[]).map(String)
-      : [categoryLabel];
+  const services = (
+    Array.isArray(raw.services)
+      ? raw.services
+      : Array.isArray(raw.specializations)
+        ? raw.specializations
+        : [categoryLabel]
+  )
+    .map((item) => labelFromUnknown(item))
+    .filter(Boolean);
 
-  const languages = Array.isArray(raw.languages)
-    ? (raw.languages as string[]).map(String)
-    : ["English"];
+  const languages = (
+    Array.isArray(raw.languages) ? raw.languages : ["English"]
+  )
+    .map((item) => labelFromUnknown(item, "English"))
+    .filter(Boolean);
 
-  const areas = Array.isArray(raw.areas)
-    ? (raw.areas as string[]).map(String)
-    : [str(raw.area, "")].filter(Boolean);
+  const areas = (
+    Array.isArray(raw.areas) ? raw.areas : [str(raw.area, "")].filter(Boolean)
+  )
+    .map((item) => labelFromUnknown(item))
+    .filter(Boolean);
 
   const reviewsSummary =
     (raw.reviewsSummary as Record<string, unknown> | undefined) ?? {};
@@ -358,7 +430,9 @@ export function mapCaregiverDetailToProfile(
       ? `From ${formatNairaFromKobo(fromKobo)}`
       : `From ₦${priceNaira.toLocaleString("en-NG")}`,
     priceAmount: priceNaira,
-    arrangement: arrangementsRaw[0] as Caregiver["arrangement"],
+    arrangement: (typeof arrangementsRaw[0] === "string"
+      ? arrangementsRaw[0]
+      : labelFromUnknown(arrangementsRaw[0])) as Caregiver["arrangement"],
     gender: str(raw.gender, "female") === "male" ? "male" : "female",
     languages,
     imageUrl: str(raw.photoUrl ?? raw.imageUrl ?? raw.avatarUrl, assets.defaultAvatar),
@@ -379,7 +453,7 @@ export function mapCaregiverDetailToProfile(
     ),
     services: services.length ? services : [categoryLabel],
     alsoOffers: Array.isArray(raw.alsoOffers)
-      ? (raw.alsoOffers as string[]).map(String)
+      ? raw.alsoOffers.map((item) => labelFromUnknown(item)).filter(Boolean)
       : [],
     arrangements: arrangements.length ? arrangements : ["Full day"],
     areasCovered: areas.length ? areas : [base.area || "Lagos"],
