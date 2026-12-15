@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
+import { AdminSessionSkeleton } from "@/features/admin-dashboard/components/admin-skeleton";
 import { useAdminSession } from "@/features/admin-dashboard/hooks/use-admin-session";
 
 export function AdminAuthGate({ children }: { children: ReactNode }) {
@@ -27,19 +28,11 @@ export function AdminAuthGate({ children }: { children: ReactNode }) {
   if (isLoginRoute) return <>{children}</>;
 
   if (status === "idle" || status === "loading") {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F5F7FB] text-sm text-navy/55">
-        Checking admin session…
-      </div>
-    );
+    return <AdminSessionSkeleton />;
   }
 
   if (status !== "authenticated") {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F5F7FB] text-sm text-navy/55">
-        Redirecting to admin login…
-      </div>
-    );
+    return <AdminSessionSkeleton />;
   }
 
   return <>{children}</>;
