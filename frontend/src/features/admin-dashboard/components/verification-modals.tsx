@@ -4,11 +4,12 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  FileText,
   Minus,
   Plus,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import {
@@ -18,7 +19,18 @@ import {
   type VerificationDocument,
   type VerificationReference,
 } from "@/features/admin-dashboard/data/verifications-mock";
+import { asRecord } from "@/features/admin-dashboard/services/admin-mappers";
+import { getAdminVerificationDocument } from "@/features/admin-dashboard/services/admin-verifications-service";
+import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
+
+function isProbablyImage(url: string, fileName = "") {
+  return /\.(png|jpe?g|gif|webp|bmp|svg)(\?|#|$)/i.test(`${url} ${fileName}`);
+}
+
+function isProbablyPdf(url: string, fileName = "") {
+  return /\.pdf(\?|#|$)/i.test(`${url} ${fileName}`);
+}
 
 function ModalHeader({
   title,
@@ -421,6 +433,7 @@ export function RejectApplicationModal({
 
 export function ReviewDocumentModal({
   open,
+  verificationId,
   documents,
   initialDocumentId,
   onClose,
@@ -428,6 +441,7 @@ export function ReviewDocumentModal({
   onMarkVerified,
 }: {
   open: boolean;
+  verificationId: string;
   documents: VerificationDocument[];
   initialDocumentId: string | null;
   onClose: () => void;
@@ -442,6 +456,10 @@ export function ReviewDocumentModal({
   const [zoom, setZoom] = useState(100);
   const [checklist, setChecklist] = useState<Record<string, boolean>>({});
   const [note, setNote] = useState("");
+  const [signedUrl, setSignedUrl] = useState<string | null>(null);
+  const [urlLoading, setUrlLoading] = useState(false);
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const [imageFailed, setImageFailed] = useState(false);
 
   const document = documents[index] ?? documents[0];
   const checklistState = useMemo(() => {
@@ -454,9 +472,68 @@ export function ReviewDocumentModal({
     return next;
   }, [checklist, document]);
 
+  useEffect(() => {
+    if (!open || !document?.id || !verificationId) {
+      setSignedUrl(null);
+      setUrlError(null);
+      setUrlLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setUrlLoading(true);
+    setUrlError(null);
+    setSignedUrl(null);
+    setImageFailed(false);
+    setZoom(100);
+
+    void getAdminVerificationDocument(verificationId, document.id)
+      .then((data) => {
+        if (cancelled) return;
+        const payload = asRecord(data);
+        const url =
+          typeof payload.url === "string"
+            ? payload.url
+            : typeof asRecord(payload.data).url === "string"
+              ? String(asRecord(payload.data).url)
+              : "";
+        if (!url) {
+          setUrlError("No document URL was returned.");
+          return;
+        }
+        setSignedUrl(url);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setUrlError(
+          err instanceof ApiError || err instanceof Error
+            ? err.message
+            : "Could not load this document.",
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setUrlLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, verificationId, document?.id]);
+
   if (!document) return null;
 
   const allChecked = Object.values(checklistState).every(Boolean);
+  const showPdf =
+    Boolean(signedUrl) && isProbablyPdf(signedUrl ?? "", document.fileName);
+  // Prefer inline image for ID photos / unknown signed URLs; fall back on error.
+  const showImage =
+    Boolean(signedUrl) &&
+    !imageFailed &&
+    !showPdf &&
+    (isProbablyImage(signedUrl ?? "", document.fileName) ||
+      !/\.[a-z0-9]{2,4}(\?|#|$)/i.test(
+        `${signedUrl ?? ""} ${document.fileName}`,
+      ));
 
   return (
     <Modal
@@ -517,22 +594,50 @@ export function ReviewDocumentModal({
                 className="origin-top-left rounded-lg bg-white p-5 shadow-sm transition-transform"
                 style={{ transform: `scale(${zoom / 100})` }}
               >
-                <p className="text-xs font-semibold tracking-wide text-navy/45 uppercase">
-                  {document.previewTitle}
-                </p>
-                <ul className="mt-4 space-y-2 text-sm text-navy">
-                  {document.previewLines.map((line) => (
-                    <li
-                      key={line}
-                      className={cn(
-                        "rounded-md px-2 py-1",
-                        /Name:|Address:/.test(line) && "bg-amber-50",
-                      )}
-                    >
-                      {line}
-                    </li>
-                  ))}
-                </ul>
+                {urlLoading ? (
+                  <p className="text-sm text-navy/55">Loading document…</p>
+                ) : showImage && signedUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- signed storage URLs are ephemeral
+                  <img
+                    src={signedUrl}
+                    alt={document.title}
+                    className="max-h-[28rem] w-full object-contain"
+                    onError={() => setImageFailed(true)}
+                  />
+                ) : showPdf && signedUrl ? (
+                  <iframe
+                    title={document.title}
+                    src={signedUrl}
+                    className="h-[28rem] w-full rounded-md border border-[#EEF2F7]"
+                  />
+                ) : (
+                  <div className="space-y-3">
+                    {urlError ? (
+                      <p className="text-sm text-danger">{urlError}</p>
+                    ) : signedUrl ? (
+                      <div className="flex items-center gap-2 text-sm text-navy/60">
+                        <FileText className="size-4 shrink-0" aria-hidden />
+                        <span>Document ready — open full size to review.</span>
+                      </div>
+                    ) : null}
+                    <p className="text-xs font-semibold tracking-wide text-navy/45 uppercase">
+                      {document.previewTitle}
+                    </p>
+                    <ul className="space-y-2 text-sm text-navy">
+                      {document.previewLines.map((line) => (
+                        <li
+                          key={line}
+                          className={cn(
+                            "rounded-md px-2 py-1",
+                            /Name:|Address:/.test(line) && "bg-amber-50",
+                          )}
+                        >
+                          {line}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             </div>
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
@@ -557,7 +662,12 @@ export function ReviewDocumentModal({
               </div>
               <button
                 type="button"
-                className="text-sm font-medium text-brand-blue hover:underline"
+                disabled={!signedUrl}
+                onClick={() => {
+                  if (!signedUrl) return;
+                  window.open(signedUrl, "_blank", "noopener,noreferrer");
+                }}
+                className="text-sm font-medium text-brand-blue hover:underline disabled:cursor-not-allowed disabled:text-navy/30 disabled:no-underline"
               >
                 Open full size
               </button>
