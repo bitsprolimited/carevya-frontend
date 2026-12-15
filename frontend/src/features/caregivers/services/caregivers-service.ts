@@ -133,10 +133,21 @@ export function compareCaregivers(ids: string | string[]) {
 }
 
 /** GET /caregivers/{id} */
-export function getCaregiver(id: string) {
-  return backendFetch<{ caregiver: Record<string, unknown> }>(
-    `/caregivers/${id}`,
-  );
+export async function getCaregiver(id: string) {
+  const data = await backendFetch<
+    | { caregiver?: Record<string, unknown> }
+    | Record<string, unknown>
+  >(`/caregivers/${id}`);
+  if (
+    data &&
+    typeof data === "object" &&
+    "caregiver" in data &&
+    data.caregiver &&
+    typeof data.caregiver === "object"
+  ) {
+    return { caregiver: data.caregiver as Record<string, unknown> };
+  }
+  return { caregiver: (data ?? {}) as Record<string, unknown> };
 }
 
 /** POST /caregivers/{id}/save */

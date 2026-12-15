@@ -1,8 +1,8 @@
 "use client";
 
 import { BadgeCheck, Heart, MapPin, Star } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
+import { SafeImage } from "@/components/ui/safe-image";
 import type { Caregiver } from "@/features/dashboard/types";
 import { cn } from "@/lib/utils";
 
@@ -28,7 +28,7 @@ export function CaregiverCard({
           className="absolute inset-0"
           aria-label={`View ${caregiver.name}`}
         >
-          <Image
+          <SafeImage
             src={caregiver.imageUrl}
             alt=""
             fill
