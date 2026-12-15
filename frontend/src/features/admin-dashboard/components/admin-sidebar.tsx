@@ -22,7 +22,16 @@ import { getAdminReportsSummary } from "@/features/admin-dashboard/services/admi
 import { getAdminSupportSummary } from "@/features/admin-dashboard/services/admin-support-service";
 import { AdminLogoutModal } from "@/features/admin-dashboard/components/admin-logout-modal";
 import { assets } from "@/lib/assets";
+import { isCacheFresh } from "@/lib/page-cache";
 import { cn } from "@/lib/utils";
+
+type SidebarBadges = {
+  verifications: number;
+  reports: number;
+  support: number;
+};
+
+let sidebarBadgesCache: { at: number; badges: SidebarBadges } | null = null;
 
 const menuLinks = [
   { href: "/admin", label: "Dashboard", icon: LayoutGrid, exact: true },
@@ -96,13 +105,21 @@ export function AdminSidebar({
 }) {
   const pathname = usePathname();
   const [logoutOpen, setLogoutOpen] = useState(false);
-  const [badges, setBadges] = useState({
-    verifications: 0,
-    reports: 0,
-    support: 0,
-  });
+  const [badges, setBadges] = useState<SidebarBadges>(
+    () =>
+      sidebarBadgesCache?.badges ?? {
+        verifications: 0,
+        reports: 0,
+        support: 0,
+      },
+  );
 
   useEffect(() => {
+    if (sidebarBadgesCache && isCacheFresh(sidebarBadgesCache.at)) {
+      setBadges(sidebarBadgesCache.badges);
+      return;
+    }
+
     let cancelled = false;
     void Promise.allSettled([
       getAdminVerificationsSummary(),
@@ -110,7 +127,7 @@ export function AdminSidebar({
       getAdminSupportSummary(),
     ]).then(([verifications, reports, support]) => {
       if (cancelled) return;
-      setBadges({
+      const next: SidebarBadges = {
         verifications:
           verifications.status === "fulfilled"
             ? Number(verifications.value.counts?.pending ?? 0)
@@ -126,7 +143,9 @@ export function AdminSidebar({
           support.status === "fulfilled"
             ? Number(support.value.unreadThreads ?? support.value.open ?? 0)
             : 0,
-      });
+      };
+      sidebarBadgesCache = { at: Date.now(), badges: next };
+      setBadges(next);
     });
     return () => {
       cancelled = true;

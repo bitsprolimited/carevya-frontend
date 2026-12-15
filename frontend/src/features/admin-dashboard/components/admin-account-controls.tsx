@@ -8,7 +8,10 @@ import { AdminLogoutModal } from "@/features/admin-dashboard/components/admin-lo
 import { useAdminSession } from "@/features/admin-dashboard/hooks/use-admin-session";
 import { getAdminNotifications } from "@/features/admin-dashboard/services/admin-misc-service";
 import { assets } from "@/lib/assets";
+import { isCacheFresh } from "@/lib/page-cache";
 import { cn } from "@/lib/utils";
+
+let notificationsUnreadCache: { at: number; unread: number } | null = null;
 
 export function AdminAccountControls({
   showName = true,
@@ -22,7 +25,9 @@ export function AdminAccountControls({
 
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
-  const [unread, setUnread] = useState(0);
+  const [unread, setUnread] = useState(
+    () => notificationsUnreadCache?.unread ?? 0,
+  );
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -37,13 +42,26 @@ export function AdminAccountControls({
   }, [userMenuOpen]);
 
   useEffect(() => {
+    if (
+      notificationsUnreadCache &&
+      isCacheFresh(notificationsUnreadCache.at)
+    ) {
+      setUnread(notificationsUnreadCache.unread);
+      return;
+    }
+
     let cancelled = false;
     void getAdminNotifications()
       .then((data) => {
-        if (!cancelled) setUnread(data.unread ?? 0);
+        if (cancelled) return;
+        const next = data.unread ?? 0;
+        notificationsUnreadCache = { at: Date.now(), unread: next };
+        setUnread(next);
       })
       .catch(() => {
-        if (!cancelled) setUnread(0);
+        if (cancelled) return;
+        notificationsUnreadCache = { at: Date.now(), unread: 0 };
+        setUnread(0);
       });
     return () => {
       cancelled = true;
