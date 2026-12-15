@@ -222,6 +222,8 @@ export function SignupsChart({ series }: { series: AdminSignupMonth[] }) {
       item.caregivers,
     ]),
   );
+  const totalsOnly = adminSignupSeries.length === 1;
+  const totals = totalsOnly ? adminSignupSeries[0] : null;
 
   return (
     <Card title="New sign-ups" className="min-h-[17rem]">
@@ -237,32 +239,71 @@ export function SignupsChart({ series }: { series: AdminSignupMonth[] }) {
       </div>
 
       {adminSignupSeries.length === 0 ? <EmptyChart /> : null}
-      <div className="mt-5 flex h-36 items-end justify-between gap-3">
-        {adminSignupSeries.map((item, index) => (
-          <div
-            key={`${item.month}-${index}`}
-            className="flex min-w-0 flex-1 flex-col items-center gap-2"
-          >
-            <div className="flex h-28 w-full items-end justify-center gap-1">
-              <div
-                className="w-3 rounded-t-md bg-brand-blue sm:w-3.5"
-                style={{
-                  height: `${(item.careseekers / max) * 100}%`,
-                }}
-                title={`${item.careseekers} careseekers`}
-              />
-              <div
-                className="w-3 rounded-t-md bg-emerald-500 sm:w-3.5"
-                style={{
-                  height: `${(item.caregivers / max) * 100}%`,
-                }}
-                title={`${item.caregivers} caregivers`}
-              />
+
+      {totals ? (
+        <div className="mt-6 space-y-5">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <p className="text-3xl font-bold tracking-tight text-brand-blue">
+                {totals.careseekers}
+              </p>
+              <p className="mt-1 text-sm text-navy/55">Careseekers</p>
             </div>
-            <span className="text-[0.625rem] text-navy/45">{item.month}</span>
+            <div>
+              <p className="text-3xl font-bold tracking-tight text-emerald-600">
+                {totals.caregivers}
+              </p>
+              <p className="mt-1 text-sm text-navy/55">Caregivers</p>
+            </div>
           </div>
-        ))}
-      </div>
+          <div className="flex h-16 items-end gap-3">
+            <div
+              className="flex-1 rounded-t-md bg-brand-blue"
+              style={{
+                height: `${(totals.careseekers / max) * 100}%`,
+                minHeight: totals.careseekers > 0 ? "0.5rem" : undefined,
+              }}
+              title={`${totals.careseekers} careseekers`}
+            />
+            <div
+              className="flex-1 rounded-t-md bg-emerald-500"
+              style={{
+                height: `${(totals.caregivers / max) * 100}%`,
+                minHeight: totals.caregivers > 0 ? "0.5rem" : undefined,
+              }}
+              title={`${totals.caregivers} caregivers`}
+            />
+          </div>
+          <p className="text-xs text-navy/45">Totals for {totals.month}</p>
+        </div>
+      ) : (
+        <div className="mt-5 flex h-36 items-end justify-between gap-3">
+          {adminSignupSeries.map((item, index) => (
+            <div
+              key={`${item.month}-${index}`}
+              className="flex min-w-0 flex-1 flex-col items-center gap-2"
+            >
+              <div className="flex h-28 w-full items-end justify-center gap-1">
+                <div
+                  className="w-3 rounded-t-md bg-brand-blue sm:w-3.5"
+                  style={{
+                    height: `${(item.careseekers / max) * 100}%`,
+                  }}
+                  title={`${item.careseekers} careseekers`}
+                />
+                <div
+                  className="w-3 rounded-t-md bg-emerald-500 sm:w-3.5"
+                  style={{
+                    height: `${(item.caregivers / max) * 100}%`,
+                  }}
+                  title={`${item.caregivers} caregivers`}
+                />
+              </div>
+              <span className="text-[0.625rem] text-navy/45">{item.month}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </Card>
   );
 }

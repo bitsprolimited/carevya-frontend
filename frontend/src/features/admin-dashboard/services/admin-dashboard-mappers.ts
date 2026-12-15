@@ -298,11 +298,34 @@ export function mapDashboardOverview(
     changeLabel = `${pct >= 0 ? "+" : ""}${pct}% vs ${prev.month}`;
   }
 
-  const signups: AdminSignupMonth[] = signupRows.map((row) => ({
+  let signups: AdminSignupMonth[] = signupRows.map((row) => ({
     month: labelOf(row) || "—",
     careseekers: num(row.careseekers, 0),
     caregivers: num(row.caregivers, 0),
   }));
+
+  // Overview currently returns period totals on KPIs only (no per-day series).
+  if (signups.length === 0) {
+    const careseekers =
+      firstCount([kpis, asRecord(data)], [
+        "newCareSeekers",
+        "newCareseekers",
+        "new_careseekers",
+        "careseekerSignups",
+      ]) ?? 0;
+    const caregivers =
+      firstCount([kpis, asRecord(data)], [
+        "newCaregivers",
+        "new_caregivers",
+        "caregiverSignups",
+      ]) ?? 0;
+    if (careseekers > 0 || caregivers > 0) {
+      const period = str(data.period ?? kpis.period);
+      const periodLabel =
+        period === "7d" ? "7 days" : period === "90d" ? "90 days" : "30 days";
+      signups = [{ month: periodLabel, careseekers, caregivers }];
+    }
+  }
 
   /* Donuts / shares --------------------------------------------------- */
   const statusRaw = Array.isArray(data.donut)
