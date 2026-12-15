@@ -13,6 +13,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
+import { AdminTableBodySkeleton } from "@/features/admin-dashboard/components/admin-skeleton";
 import {
   bookingListStatusStyles,
   bookingPeriodFilters,
@@ -291,18 +292,24 @@ export function AdminBookingsView() {
                   );
                 })}
                 {pageRows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-5 py-12 text-center text-sm text-navy/45"
-                    >
-                      {loading
-                        ? "Loading bookings…"
-                        : error
+                  loading ? (
+                    <AdminTableBodySkeleton
+                      columns={6}
+                      rows={6}
+                      withAvatar={false}
+                    />
+                  ) : (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-5 py-12 text-center text-sm text-navy/45"
+                      >
+                        {error
                           ? "No bookings to show."
                           : "No bookings match these filters."}
-                    </td>
-                  </tr>
+                      </td>
+                    </tr>
+                  )
                 ) : null}
               </tbody>
             </table>

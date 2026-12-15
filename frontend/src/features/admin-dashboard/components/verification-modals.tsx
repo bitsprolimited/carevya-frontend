@@ -19,6 +19,7 @@ import {
   type VerificationDocument,
   type VerificationReference,
 } from "@/features/admin-dashboard/data/verifications-mock";
+import { AdminDocumentPreviewSkeleton } from "@/features/admin-dashboard/components/admin-skeleton";
 import { asRecord } from "@/features/admin-dashboard/services/admin-mappers";
 import { getAdminVerificationDocument } from "@/features/admin-dashboard/services/admin-verifications-service";
 import { ApiError } from "@/lib/api";
@@ -595,7 +596,7 @@ export function ReviewDocumentModal({
                 style={{ transform: `scale(${zoom / 100})` }}
               >
                 {urlLoading ? (
-                  <p className="text-sm text-navy/55">Loading document…</p>
+                  <AdminDocumentPreviewSkeleton />
                 ) : showImage && signedUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element -- signed storage URLs are ephemeral
                   <img

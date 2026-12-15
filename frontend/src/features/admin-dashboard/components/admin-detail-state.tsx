@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
+import { AdminDetailSkeleton } from "@/features/admin-dashboard/components/admin-skeleton";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 
 export function AdminDetailLoading({
   title,
   subtitle,
-  label = "Loading…",
 }: {
   title: string;
   subtitle: string;
@@ -17,12 +17,7 @@ export function AdminDetailLoading({
     <AdminShell>
       <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
         <AdminTopbar title={title} subtitle={subtitle} />
-        <div
-          role="status"
-          className="rounded-2xl border border-[#E8EEF5] bg-white px-6 py-16 text-center text-sm text-navy/50"
-        >
-          {label}
-        </div>
+        <AdminDetailSkeleton />
       </div>
     </AdminShell>
   );

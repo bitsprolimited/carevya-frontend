@@ -19,6 +19,7 @@ import {
   ReviewWithdrawalModal,
 } from "@/features/admin-dashboard/components/transaction-modals";
 import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
+import { AdminTableBodySkeleton } from "@/features/admin-dashboard/components/admin-skeleton";
 import {
   adminPayments,
   adminRefunds as initialRefunds,
@@ -648,16 +649,18 @@ function WithdrawalsTable({
           );
         })}
         {rows.length === 0 ? (
-          <EmptyRow
-            colSpan={6}
-            label={
-              loading
-                ? "Loading withdrawals…"
-                : failed
+          loading ? (
+            <AdminTableBodySkeleton columns={6} rows={6} withAvatar />
+          ) : (
+            <EmptyRow
+              colSpan={6}
+              label={
+                failed
                   ? "No withdrawals to show."
                   : "No withdrawals match these filters."
-            }
-          />
+              }
+            />
+          )
         ) : null}
       </tbody>
     </table>

@@ -19,6 +19,8 @@ import {
   type AdminSettingsState,
 } from "@/features/admin-dashboard/data/settings-mock";
 import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
+import { AdminSettingsFormSkeleton } from "@/features/admin-dashboard/components/admin-skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
 import {
   asRecord,
@@ -288,7 +290,7 @@ export function AdminSettingsView() {
             {lastChangedLabel ? (
               <p className="mt-2 text-sm text-navy/45">{lastChangedLabel}</p>
             ) : loading ? (
-              <p className="mt-2 text-sm text-navy/45">Loading settings…</p>
+              <Skeleton className="mt-2 h-4 w-56" />
             ) : null}
             <div className="mt-2">
               <AdminInlineError message={error} onRetry={reload} />
@@ -313,6 +315,9 @@ export function AdminSettingsView() {
           </div>
         </div>
 
+        {loading && !loaded ? (
+          <AdminSettingsFormSkeleton />
+        ) : (
         <div className="grid gap-4 xl:grid-cols-2">
           <div className="space-y-4">
             <SettingsCard
@@ -483,6 +488,7 @@ export function AdminSettingsView() {
             </SettingsCard>
           </div>
         </div>
+        )}
       </div>
     </AdminShell>
   );

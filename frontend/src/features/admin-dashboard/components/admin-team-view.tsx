@@ -10,6 +10,7 @@ import {
   InviteAdminModal,
 } from "@/features/admin-dashboard/components/team-modals";
 import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
+import { AdminTableBodySkeleton } from "@/features/admin-dashboard/components/admin-skeleton";
 import {
   adminTeamRoleStyles,
   adminTeamStatusStyles,
@@ -196,18 +197,24 @@ export function AdminTeamView() {
                   );
                 })}
                 {rows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={5}
-                      className="px-5 py-12 text-center text-sm text-navy/45"
-                    >
-                      {loading
-                        ? "Loading team…"
-                        : error
+                  loading ? (
+                    <AdminTableBodySkeleton
+                      columns={5}
+                      rows={6}
+                      withAvatar={true}
+                    />
+                  ) : (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        className="px-5 py-12 text-center text-sm text-navy/45"
+                      >
+                        {error
                           ? "No admins to show."
                           : "No admins match this search."}
-                    </td>
-                  </tr>
+                      </td>
+                    </tr>
+                  )
                 ) : null}
               </tbody>
             </table>

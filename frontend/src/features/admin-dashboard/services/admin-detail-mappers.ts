@@ -197,6 +197,20 @@ function firstWord(value: string, fallback = ""): string {
   return value.split(/\s+/).filter(Boolean)[0] ?? fallback;
 }
 
+/** Title-case ALL CAPS / all-lowercase API names for Figma-style display. */
+function displayPersonName(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return trimmed;
+  const letters = trimmed.replace(/[^A-Za-z]/g, "");
+  if (!letters) return trimmed;
+  const uniform =
+    letters === letters.toUpperCase() || letters === letters.toLowerCase();
+  if (!uniform) return trimmed;
+  return trimmed
+    .toLowerCase()
+    .replace(/\b([a-z])/g, (char) => char.toUpperCase());
+}
+
 /** `Label value, Label value` from the primitive entries of a record. */
 function summarize(record: LooseRecord, money = false): string {
   const parts: string[] = [];
@@ -1056,10 +1070,21 @@ export function mapCareseekerProfile(
   const counts = asRecord(root.counts);
   const sources = [careseeker, user, root];
 
-  const name = personName(careseeker, ["user", "profile"]) || personName(root) || "Unnamed careseeker";
+  const name = displayPersonName(
+    personName(careseeker, ["user", "profile"]) ||
+      personName(root) ||
+      "Unnamed careseeker",
+  );
   const status = mapCareseekerStatus(
     firstDefined(careseeker.status, careseeker.accountStatus, root.status),
   );
+  const avatarUrl =
+    pickText(
+      careseeker,
+      ["avatarUrl", "photoUrl", "imageUrl", "profilePhotoUrl", "avatar"],
+    ) ||
+    pickText(user, ["avatarUrl", "photoUrl", "imageUrl", "avatar"]) ||
+    null;
 
   const recipientRows = arrayOrEntries(
     firstDefined(
@@ -1140,8 +1165,13 @@ export function mapCareseekerProfile(
   return {
     id: rowId(careseeker) || fallbackId,
     name,
-    firstName: textFrom([careseeker, user], ["firstName", "first_name"]) || firstWord(name, name),
+    firstName:
+      displayPersonName(
+        textFrom([careseeker, user], ["firstName", "first_name"]) ||
+          firstWord(name, name),
+      ),
     initials: safeInitials(name),
+    avatarUrl: avatarUrl || null,
     accountType: textFrom(
       [careseeker, onboarding],
       ["accountType", "type", "bookingFor", "onboardingType"],

@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
+import { AdminTableBodySkeleton } from "@/features/admin-dashboard/components/admin-skeleton";
 import {
   listStatusStyles,
   verificationCareTypeFilters,
@@ -112,8 +113,8 @@ export function AdminVerificationsView() {
         />
 
         <section className="overflow-hidden rounded-2xl border border-[#E8EEF5] bg-white shadow-sm">
-          <div className="flex flex-col gap-4 border-b border-[#E8EEF5] px-4 pt-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex gap-1 overflow-x-auto">
+          <div className="flex flex-col gap-3 border-b border-[#E8EEF5] px-4 pt-4 sm:px-5">
+            <div className="flex flex-wrap gap-x-1 gap-y-1">
               {TABS.map((item) => {
                 const active = tab === item.id;
                 const count = counts[item.id];
@@ -123,7 +124,7 @@ export function AdminVerificationsView() {
                     type="button"
                     onClick={() => setTab(item.id)}
                     className={cn(
-                      "relative shrink-0 px-3 pb-3 text-sm font-medium transition-colors",
+                      "relative px-3 pb-3 text-sm font-medium whitespace-nowrap transition-colors",
                       active
                         ? "text-brand-blue"
                         : "text-navy/50 hover:text-navy",
@@ -138,8 +139,8 @@ export function AdminVerificationsView() {
               })}
             </div>
 
-            <div className="flex flex-col gap-2 pb-4 sm:flex-row sm:items-center">
-              <div className="relative flex h-10 min-w-0 items-center rounded-full border border-[#D7E0EA] bg-white px-3 sm:w-56">
+            <div className="flex flex-col gap-2 pb-4 sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="relative flex h-10 min-w-0 flex-1 items-center rounded-full border border-[#D7E0EA] bg-white px-3 sm:max-w-xs sm:flex-none sm:w-56">
                 <Search className="size-4 shrink-0 text-navy/40" aria-hidden />
                 <input
                   type="search"
@@ -276,18 +277,24 @@ export function AdminVerificationsView() {
                   );
                 })}
                 {rows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-5 py-12 text-center text-sm text-navy/45"
-                    >
-                      {loading
-                        ? "Loading applicants…"
-                        : error
+                  loading ? (
+                    <AdminTableBodySkeleton
+                      columns={6}
+                      rows={6}
+                      withAvatar={true}
+                    />
+                  ) : (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-5 py-12 text-center text-sm text-navy/45"
+                      >
+                        {error
                           ? "No applicants to show."
                           : "No applicants match these filters."}
-                    </td>
-                  </tr>
+                      </td>
+                    </tr>
+                  )
                 ) : null}
               </tbody>
             </table>

@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
+import { AdminTableBodySkeleton } from "@/features/admin-dashboard/components/admin-skeleton";
 import {
   logPeriodFilters,
   logStatusStyles,
@@ -297,18 +298,24 @@ export function AdminLogsView() {
                   );
                 })}
                 {rows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={visibleCount + 1}
-                      className="px-5 py-12 text-center text-sm text-navy/45"
-                    >
-                      {loading
-                        ? "Loading logs…"
-                        : error
+                  loading ? (
+                    <AdminTableBodySkeleton
+                      columns={visibleCount + 1}
+                      rows={6}
+                      withAvatar={false}
+                    />
+                  ) : (
+                    <tr>
+                      <td
+                        colSpan={visibleCount + 1}
+                        className="px-5 py-12 text-center text-sm text-navy/45"
+                      >
+                        {error
                           ? "No logs to show."
                           : "No logs match these filters."}
-                    </td>
-                  </tr>
+                      </td>
+                    </tr>
+                  )
                 ) : null}
               </tbody>
             </table>

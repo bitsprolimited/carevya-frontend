@@ -14,6 +14,7 @@ import { useMemo, useState, type ComponentType } from "react";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
+import { AdminCardListSkeleton } from "@/features/admin-dashboard/components/admin-skeleton";
 import type {
   AdminNotificationCategory,
   AdminNotificationItem,
@@ -265,15 +266,21 @@ export function AdminNotificationsView() {
             ))}
 
             {groups.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#D7E0EA] px-6 py-16 text-center">
-                <p className="text-sm text-navy/45">
-                  {loading
-                    ? "Loading notifications…"
-                    : error
+              loading ? (
+                <div className="rounded-2xl border border-[#E8EEF5] bg-white p-4 shadow-sm">
+                  <ul className="space-y-3">
+                    <AdminCardListSkeleton rows={6} />
+                  </ul>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-dashed border-[#D7E0EA] px-6 py-16 text-center">
+                  <p className="text-sm text-navy/45">
+                    {error
                       ? "No notifications to show."
                       : "No notifications match these filters."}
-                </p>
-              </div>
+                  </p>
+                </div>
+              )
             ) : null}
           </div>
         </section>

@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
+import { AdminTableBodySkeleton } from "@/features/admin-dashboard/components/admin-skeleton";
 import {
   reportPeriodFilters,
   reportStatusStyles,
@@ -269,18 +270,24 @@ export function AdminReportsView() {
                   );
                 })}
                 {rows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={7}
-                      className="px-5 py-12 text-center text-sm text-navy/45"
-                    >
-                      {loading
-                        ? "Loading reports…"
-                        : error
+                  loading ? (
+                    <AdminTableBodySkeleton
+                      columns={7}
+                      rows={6}
+                      withAvatar={false}
+                    />
+                  ) : (
+                    <tr>
+                      <td
+                        colSpan={7}
+                        className="px-5 py-12 text-center text-sm text-navy/45"
+                      >
+                        {error
                           ? "No reports to show."
                           : "No reports match these filters."}
-                    </td>
-                  </tr>
+                      </td>
+                    </tr>
+                  )
                 ) : null}
               </tbody>
             </table>

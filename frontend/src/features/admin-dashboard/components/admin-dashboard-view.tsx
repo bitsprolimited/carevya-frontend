@@ -12,6 +12,12 @@ import {
 } from "@/features/admin-dashboard/components/admin-dashboard-charts";
 import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
+import {
+  AdminCardListSkeleton,
+  AdminChartCardSkeleton,
+  AdminKpiSkeletonGrid,
+  AdminTableBodySkeleton,
+} from "@/features/admin-dashboard/components/admin-skeleton";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 import {
   adminActivityStatusStyles,
@@ -80,46 +86,66 @@ export function AdminDashboardView() {
             </div>
           ) : null}
 
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {view.kpis.map((kpi) => (
-              <article
-                key={kpi.id}
-                className="rounded-2xl border border-[#E8EEF5] bg-white p-5 shadow-sm"
-              >
-                <p className="text-sm text-navy/55">{kpi.label}</p>
-                <p className="mt-2 text-2xl font-bold tracking-tight text-navy">
-                  {kpi.value}
-                </p>
-                {kpi.actionLabel && kpi.href ? (
-                  <Link
-                    href={kpi.href}
-                    className="mt-3 inline-flex text-sm font-medium text-brand-blue hover:underline"
-                  >
-                    {kpi.actionLabel}
-                  </Link>
-                ) : (
-                  <p className="mt-3 text-sm text-navy/35">This period</p>
-                )}
-              </article>
-            ))}
-          </div>
+          {loading && !data ? (
+            <AdminKpiSkeletonGrid />
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {view.kpis.map((kpi) => (
+                <article
+                  key={kpi.id}
+                  className="rounded-2xl border border-[#E8EEF5] bg-white p-5 shadow-sm"
+                >
+                  <p className="text-sm text-navy/55">{kpi.label}</p>
+                  <p className="mt-2 text-2xl font-bold tracking-tight text-navy">
+                    {kpi.value}
+                  </p>
+                  {kpi.actionLabel && kpi.href ? (
+                    <Link
+                      href={kpi.href}
+                      className="mt-3 inline-flex text-sm font-medium text-brand-blue hover:underline"
+                    >
+                      {kpi.actionLabel}
+                    </Link>
+                  ) : (
+                    <p className="mt-3 text-sm text-navy/35">This period</p>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
         </section>
 
         <section>
           <h2 className="mb-3 text-base font-semibold text-navy">Insights</h2>
-          <div className="grid gap-4 xl:grid-cols-2">
-            <BookingValueChart
-              series={view.bookingValue.series}
-              totalPaidLabel={view.bookingValue.totalPaidLabel}
-              changeLabel={view.bookingValue.changeLabel}
-            />
-            <BookingStatusChart slices={view.bookingStatus} />
-          </div>
-          <div className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-            <SignupsChart series={view.signups} />
-            <CareTypeChart shares={view.careTypes} />
-            <TopAreasList areas={view.topAreas} />
-          </div>
+          {loading && !data ? (
+            <>
+              <div className="grid gap-4 xl:grid-cols-2">
+                <AdminChartCardSkeleton />
+                <AdminChartCardSkeleton />
+              </div>
+              <div className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                <AdminChartCardSkeleton />
+                <AdminChartCardSkeleton />
+                <AdminChartCardSkeleton />
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="grid gap-4 xl:grid-cols-2">
+                <BookingValueChart
+                  series={view.bookingValue.series}
+                  totalPaidLabel={view.bookingValue.totalPaidLabel}
+                  changeLabel={view.bookingValue.changeLabel}
+                />
+                <BookingStatusChart slices={view.bookingStatus} />
+              </div>
+              <div className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                <SignupsChart series={view.signups} />
+                <CareTypeChart shares={view.careTypes} />
+                <TopAreasList areas={view.topAreas} />
+              </div>
+            </>
+          )}
         </section>
 
         <section className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)]">
@@ -175,18 +201,20 @@ export function AdminDashboardView() {
                     );
                   })}
                   {view.activity.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={4}
-                        className="px-5 py-10 text-center text-sm text-navy/45"
-                      >
-                        {loading
-                          ? "Loading activity…"
-                          : error
+                    loading ? (
+                      <AdminTableBodySkeleton columns={4} rows={5} withAvatar />
+                    ) : (
+                      <tr>
+                        <td
+                          colSpan={4}
+                          className="px-5 py-10 text-center text-sm text-navy/45"
+                        >
+                          {error
                             ? "No activity to show."
                             : "No recent activity."}
-                      </td>
-                    </tr>
+                        </td>
+                      </tr>
+                    )
                   ) : null}
                 </tbody>
               </table>
@@ -205,13 +233,15 @@ export function AdminDashboardView() {
 
             <ul className="mt-4 space-y-3">
               {view.verificationQueue.length === 0 ? (
-                <li className="text-sm text-navy/45">
-                  {loading
-                    ? "Loading queue…"
-                    : error
+                loading ? (
+                  <AdminCardListSkeleton rows={4} />
+                ) : (
+                  <li className="text-sm text-navy/45">
+                    {error
                       ? "No queue to show."
                       : "Nothing waiting for review."}
-                </li>
+                  </li>
+                )
               ) : null}
               {view.verificationQueue.map((item) => {
                 const status = adminVerificationStatusStyles[item.status];
