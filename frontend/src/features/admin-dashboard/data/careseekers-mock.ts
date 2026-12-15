@@ -46,6 +46,7 @@ export type AdminCareseekerProfile = {
   name: string;
   firstName: string;
   initials: string;
+  avatarUrl?: string | null;
   accountType: string;
   status: AdminCareseekerStatus;
   statusLabel: string;
