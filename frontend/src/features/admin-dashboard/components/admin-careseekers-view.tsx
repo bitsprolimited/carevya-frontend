@@ -13,6 +13,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
+import { AdminTableBodySkeleton } from "@/features/admin-dashboard/components/admin-skeleton";
 import {
   careseekerAreaFilters,
   careseekerSortOptions,
@@ -303,18 +304,24 @@ export function AdminCareseekersView() {
                   );
                 })}
                 {pageRows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-5 py-12 text-center text-sm text-navy/45"
-                    >
-                      {loading
-                        ? "Loading careseekers…"
-                        : error
+                  loading ? (
+                    <AdminTableBodySkeleton
+                      columns={6}
+                      rows={6}
+                      withAvatar={true}
+                    />
+                  ) : (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-5 py-12 text-center text-sm text-navy/45"
+                      >
+                        {error
                           ? "No careseekers to show."
                           : "No careseekers match these filters."}
-                    </td>
-                  </tr>
+                      </td>
+                    </tr>
+                  )
                 ) : null}
               </tbody>
             </table>
