@@ -21,6 +21,11 @@ import {
   mapRecommendedCaregivers,
   mapWeekDays,
 } from "@/features/dashboard/lib/map-dashboard-api";
+import {
+  dashboardFiltersToQuery,
+  mapCaregiverCard,
+} from "@/features/caregivers/lib/map-caregiver-api";
+import { listCaregivers } from "@/features/caregivers/services/caregivers-service";
 import { useCareRecipientsStore } from "@/features/care-recipients/hooks/use-care-recipients-store";
 import { CaregiverCard } from "@/features/dashboard/components/caregiver-card";
 import { CareseekerShell } from "@/features/dashboard/components/careseeker-shell";
@@ -112,9 +117,12 @@ export function DashboardView() {
   }, [hydrated, loadRecipients]);
 
   useEffect(() => {
-    if (hydrated && recipients[0]?.id && !selectedRecipientId) {
-      setSelectedRecipientId(recipients[0].id);
-    }
+    if (!hydrated || !recipients[0]?.id || selectedRecipientId) return;
+    const id = recipients[0].id;
+    setSelectedRecipientId(id);
+    setFilters((current) =>
+      current.recipientId === id ? current : { ...current, recipientId: id },
+    );
   }, [hydrated, recipients, selectedRecipientId]);
 
   useEffect(() => {
@@ -132,9 +140,15 @@ export function DashboardView() {
     let cancelled = false;
     void (async () => {
       try {
-        const [home, appts, recommended] = await Promise.all([
+        const catalogQuery = dashboardFiltersToQuery(
+          defaultDashboardFilters(recipientId),
+          "all",
+          1,
+        );
+        const [home, appts, catalog, recommended] = await Promise.all([
           getDashboardHome().catch(() => null),
           getDashboardAppointments().catch(() => null),
+          listCaregivers(catalogQuery).catch(() => null),
           recipientId
             ? getDashboardRecommended({ recipientId }).catch(() => null)
             : Promise.resolve(null),
@@ -145,9 +159,18 @@ export function DashboardView() {
           : EMPTY_DASHBOARD_STATS;
         const nextAppointments = appts ? mapAppointments(appts) : [];
         const nextWeekDays = appts ? (mapWeekDays(appts) ?? []) : [];
-        const nextCaregivers = recommended
+        const fromCatalog = (catalog?.results ?? []).map((card) =>
+          mapCaregiverCard(card, recipientId),
+        );
+        const fromRecommended = recommended
           ? mapRecommendedCaregivers(recommended, recipientId ?? "")
           : [];
+        // Prefer the Find Care catalog; fill gaps from recommended.
+        const byId = new Map<string, Caregiver>();
+        for (const item of [...fromCatalog, ...fromRecommended]) {
+          if (!byId.has(item.id)) byId.set(item.id, item);
+        }
+        const nextCaregivers = Array.from(byId.values());
         setStats(nextStats);
         setAppointments(nextAppointments);
         setWeekDays(nextWeekDays);
@@ -193,26 +216,24 @@ export function DashboardView() {
   }, [caregivers, filters, liveInChip, searchQuery]);
 
   const recommendationsByRecipient = useMemo(() => {
-    const forRecipient = filtered.filter((item) =>
-      item.recipientIds.includes(selectedRecipientId ?? ""),
-    );
-    if (forRecipient.length > 0 && selectedRecipient) {
-      return [
-        {
-          recipient: selectedRecipient,
-          caregivers: forRecipient.slice(0, 3),
-        },
-      ];
-    }
-    return recipients
-      .map((recipient) => ({
-        recipient,
-        caregivers: filtered
-          .filter((item) => item.recipientIds.includes(recipient.id))
-          .slice(0, 3),
-      }))
-      .filter((group) => group.caregivers.length > 0);
-  }, [filtered, recipients, selectedRecipient, selectedRecipientId]);
+    if (!selectedRecipient || filtered.length === 0) return [];
+    // Show the current catalog for the selected loved one (not a per-recipient
+    // exclusive match — Find Care caregivers are platform-wide).
+    return [
+      {
+        recipient: selectedRecipient,
+        caregivers: filtered.slice(0, 3),
+      },
+    ];
+  }, [filtered, selectedRecipient]);
+
+  const hasActiveFilters =
+    filters.categories.length > 0 ||
+    filters.arrangements.length > 0 ||
+    filters.languages.length > 0 ||
+    filters.gender !== "any" ||
+    liveInChip ||
+    searchQuery.trim().length > 0;
 
   const isEmpty = filtered.length === 0;
 
@@ -331,6 +352,8 @@ export function DashboardView() {
           {isEmpty ? (
             <DashboardEmptyState
               areaLabel={selectedRecipient?.area ?? "your area"}
+              hasActiveFilters={hasActiveFilters}
+              catalogEmpty={caregivers.length === 0}
               onEditFilters={() => setFiltersOpen(true)}
               onClearFilters={clearFilters}
             />

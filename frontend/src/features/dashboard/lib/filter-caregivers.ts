@@ -6,8 +6,11 @@ export function filterCaregivers(
   options?: { liveInChip?: boolean },
 ): Caregiver[] {
   let list = caregivers.filter((caregiver) => {
+    // Catalog caregivers are global. Only apply recipient scoping when the
+    // card was explicitly tagged for a different recipient.
     if (
       filters.recipientId &&
+      caregiver.recipientIds.length > 0 &&
       !caregiver.recipientIds.includes(filters.recipientId)
     ) {
       return false;
