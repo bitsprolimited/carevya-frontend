@@ -9,14 +9,13 @@ import {
   MapPin,
   Star,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { SafeImage } from "@/components/ui/safe-image";
-import { BookCaregiverModal } from "@/features/dashboard/components/book-caregiver-modal";
 import { CareseekerShell } from "@/features/dashboard/components/careseeker-shell";
 import { CareseekerTopbar } from "@/features/dashboard/components/careseeker-topbar";
-import { MessageCaregiverModal } from "@/features/dashboard/components/message-caregiver-modal";
 import { fetchCaregiverProfile } from "@/features/dashboard/data/caregiver-profiles";
 import { saveCaregiver, unsaveCaregiver } from "@/features/caregivers/services/caregivers-service";
 import { appToast } from "@/lib/toast";
@@ -27,6 +26,21 @@ import type {
 } from "@/features/dashboard/types/caregiver-profile";
 import { isCacheFresh } from "@/lib/page-cache";
 import { cn } from "@/lib/utils";
+
+const BookCaregiverModal = dynamic(
+  () =>
+    import("@/features/dashboard/components/book-caregiver-modal").then(
+      (mod) => mod.BookCaregiverModal,
+    ),
+  { ssr: false },
+);
+const MessageCaregiverModal = dynamic(
+  () =>
+    import("@/features/dashboard/components/message-caregiver-modal").then(
+      (mod) => mod.MessageCaregiverModal,
+    ),
+  { ssr: false },
+);
 
 const caregiverDirectoryCache = new Map<
   string,
@@ -224,9 +238,9 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
                             className="size-3.5 fill-amber-400 text-amber-400"
                             aria-hidden
                           />
-                          {profile.rating.toFixed(1)}
+                          {Number(profile.rating || 0).toFixed(1)}
                           <span className="font-normal text-navy/50">
-                            ({profile.reviewCount} reviews)
+                            ({Number(profile.reviewCount || 0)} reviews)
                           </span>
                         </span>
                         <span className="inline-flex items-center gap-1">
@@ -274,8 +288,8 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
                     Services
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {profile.services.map((item) => (
-                      <Tag key={item}>{item}</Tag>
+                    {(profile.services ?? []).map((item) => (
+                      <Tag key={String(item)}>{String(item)}</Tag>
                     ))}
                   </div>
                 </div>
@@ -284,8 +298,8 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
                     Also offers
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {profile.alsoOffers.map((item) => (
-                      <Tag key={item}>{item}</Tag>
+                    {(profile.alsoOffers ?? []).map((item) => (
+                      <Tag key={String(item)}>{String(item)}</Tag>
                     ))}
                   </div>
                 </div>
@@ -294,8 +308,8 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
                     Arrangements
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {profile.arrangements.map((item) => (
-                      <Tag key={item}>{item}</Tag>
+                    {(profile.arrangements ?? []).map((item) => (
+                      <Tag key={String(item)}>{String(item)}</Tag>
                     ))}
                   </div>
                 </div>
@@ -304,8 +318,8 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
                     Areas covered · {profile.areasNote}
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {profile.areasCovered.map((item) => (
-                      <Tag key={item}>{item}</Tag>
+                    {(profile.areasCovered ?? []).map((item) => (
+                      <Tag key={String(item)}>{String(item)}</Tag>
                     ))}
                   </div>
                 </div>
@@ -317,7 +331,7 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
 
             <Card title="Experience & qualifications">
               <ul className="divide-y divide-[#E8EEF5]">
-                {profile.experience.map((item) => (
+                {(profile.experience ?? []).map((item) => (
                   <li
                     key={item.id}
                     className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between"
@@ -357,7 +371,7 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
                         </td>
                         {SLOTS.map((slot) => {
                           const available = Boolean(
-                            profile.availability[day.key]?.[slot.key],
+                            profile.availability?.[day.key]?.[slot.key],
                           );
                           return (
                             <td key={slot.key} className="py-2.5">
@@ -383,9 +397,11 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
               </p>
             </Card>
 
-            <Card title={`Reviews · ${profile.rating.toFixed(1)} (${profile.reviewCount})`}>
+            <Card
+              title={`Reviews · ${Number(profile.rating || 0).toFixed(1)} (${Number(profile.reviewCount || 0)})`}
+            >
               <ul className="space-y-3">
-                {profile.reviews.map((review) => (
+                {(profile.reviews ?? []).map((review) => (
                   <li
                     key={review.id}
                     className="rounded-xl bg-[#F8FAFC] px-4 py-3"
@@ -400,7 +416,7 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
                             className="size-3 fill-amber-400 text-amber-400"
                             aria-hidden
                           />
-                          {review.rating.toFixed(1)}
+                          {Number(review.rating || 0).toFixed(1)}
                         </span>
                         <span>{review.dateLabel}</span>
                       </div>
@@ -420,7 +436,7 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
                 {profile.priceLabel}
               </p>
               <ul className="mt-4 space-y-2.5">
-                {profile.priceBreakdown.map((item) => (
+                {(profile.priceBreakdown ?? []).map((item) => (
                   <li
                     key={item.label}
                     className="flex items-center justify-between gap-3 text-sm"
@@ -456,7 +472,7 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
 
             <Card title="Verification">
               <ul className="space-y-3">
-                {profile.verification.map((item) => (
+                {(profile.verification ?? []).map((item) => (
                   <li
                     key={item.id}
                     className="flex items-center justify-between gap-3 text-sm"
@@ -484,17 +500,21 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
         </div>
       </div>
 
-      <MessageCaregiverModal
-        open={messageOpen}
-        onClose={() => setMessageOpen(false)}
-        caregiver={profile}
-      />
-      <BookCaregiverModal
-        open={bookOpen}
-        onClose={() => setBookOpen(false)}
-        caregiver={profile}
-        onMessage={() => setMessageOpen(true)}
-      />
+      {messageOpen ? (
+        <MessageCaregiverModal
+          open={messageOpen}
+          onClose={() => setMessageOpen(false)}
+          caregiver={profile}
+        />
+      ) : null}
+      {bookOpen ? (
+        <BookCaregiverModal
+          open={bookOpen}
+          onClose={() => setBookOpen(false)}
+          caregiver={profile}
+          onMessage={() => setMessageOpen(true)}
+        />
+      ) : null}
     </CareseekerShell>
   );
 }

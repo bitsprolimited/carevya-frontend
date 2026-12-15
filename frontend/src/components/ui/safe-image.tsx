@@ -4,17 +4,10 @@ import Image, { type ImageProps } from "next/image";
 import { useState } from "react";
 import { assets } from "@/lib/assets";
 
-const ALLOWED_HOSTS = new Set(["res.cloudinary.com"]);
-
 function canUseNextImage(src: string): boolean {
-  if (!src || src.startsWith("data:")) return false;
-  if (src.startsWith("/")) return true;
-  try {
-    const url = new URL(src);
-    return url.protocol === "https:" && ALLOWED_HOSTS.has(url.hostname);
-  } catch {
-    return false;
-  }
+  // Only optimize local static assets. Remote caregiver/user photos often come
+  // from hosts outside next.config remotePatterns and will crash the page.
+  return Boolean(src) && src.startsWith("/") && !src.startsWith("//");
 }
 
 type SafeImageProps = Omit<ImageProps, "src" | "alt"> & {
