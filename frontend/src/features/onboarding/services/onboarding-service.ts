@@ -96,6 +96,61 @@ export function completeOnboarding() {
 }
 
 /** GET /onboarding/careseeker/summary */
-export function getOnboardingSummary() {
-  return backendFetch<OnboardingSummary>("/onboarding/careseeker/summary");
+export async function getOnboardingSummary(): Promise<OnboardingSummary> {
+  const data = await backendFetch<
+    OnboardingSummary | { summary?: OnboardingSummary }
+  >("/onboarding/careseeker/summary");
+  if (
+    data &&
+    typeof data === "object" &&
+    "summary" in data &&
+    data.summary &&
+    typeof data.summary === "object"
+  ) {
+    return data.summary;
+  }
+  return (data ?? {
+    status: "draft",
+    progress: { completedSteps: [], totalSteps: 5 },
+  }) as OnboardingSummary;
+}
+
+function normalizeOnboardingStatus(value: unknown): string {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+}
+
+/** True when summary/profile status means the careseeker finished onboarding. */
+export function isOnboardingCompleted(
+  summary?: Pick<OnboardingSummary, "status"> | null,
+  profile?: Pick<OnboardingProfile, "status"> | null,
+): boolean {
+  const candidates = [summary?.status, profile?.status];
+  return candidates.some((status) => {
+    const normalized = normalizeOnboardingStatus(status);
+    return (
+      normalized === "completed" ||
+      normalized === "complete" ||
+      normalized === "done"
+    );
+  });
+}
+
+/** Post-login / post-signup destination for careseekers. */
+export async function resolveCareseekerEntryHref(): Promise<string> {
+  try {
+    const summary = await getOnboardingSummary();
+    if (isOnboardingCompleted(summary)) return "/careseeker";
+  } catch {
+    // Incomplete or unreachable summary → send them through care-profile.
+  }
+  return "/careseeker/care-profile";
+}
+
+export function isOnboardingAlreadyCompletedError(error: unknown): boolean {
+  const message =
+    error instanceof Error ? error.message : String(error ?? "");
+  return /onboarding already completed/i.test(message);
 }
