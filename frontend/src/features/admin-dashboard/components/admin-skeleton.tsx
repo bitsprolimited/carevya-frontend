@@ -1,12 +1,10 @@
-import { adminLaptopDensityClassName } from "@/features/admin-dashboard/lib/admin-density";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/utils";
 
 /** Full-page admin shell placeholder while the session is checked. */
 export function AdminSessionSkeleton() {
   return (
     <div
-      className={cn("flex min-h-screen bg-[#F5F7FB]", adminLaptopDensityClassName)}
+      className="flex min-h-screen bg-[#F5F7FB]"
       role="status"
       aria-live="polite"
       aria-busy="true"
