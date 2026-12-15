@@ -4,13 +4,14 @@ import { Menu, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { AdminAccountControls } from "@/features/admin-dashboard/components/admin-account-controls";
 import { AdminSidebar } from "@/features/admin-dashboard/components/admin-sidebar";
+import { adminLaptopDensityClassName } from "@/features/admin-dashboard/lib/admin-density";
 import { cn } from "@/lib/utils";
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className="flex min-h-screen bg-[#F5F7FB]">
+    <div className={cn("flex min-h-screen bg-[#F5F7FB]", adminLaptopDensityClassName)}>
       <div className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:shrink-0">
         <AdminSidebar />
       </div>
