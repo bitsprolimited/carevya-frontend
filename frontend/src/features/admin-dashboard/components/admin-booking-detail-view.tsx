@@ -1,21 +1,29 @@
 "use client";
 
-import { Check, ChevronDown, Info, LayoutGrid, Phone } from "lucide-react";
+import { Check, Info, LayoutGrid, Phone } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import {
   MarkCompletedModal,
   RefundCareseekerModal,
 } from "@/features/admin-dashboard/components/booking-detail-modals";
+import {
+  AdminDetailError,
+  AdminDetailLoading,
+} from "@/features/admin-dashboard/components/admin-detail-state";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
+import type { AdminBookingDetail } from "@/features/admin-dashboard/data/bookings-mock";
+import { useAdminAction } from "@/features/admin-dashboard/hooks/use-admin-action";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import { mapBookingDetail } from "@/features/admin-dashboard/services/admin-detail-mappers";
 import {
-  getAdminBookingDetail,
-  toCompletedBooking,
-  toRefundedBooking,
-  type AdminBookingDetail,
-} from "@/features/admin-dashboard/data/bookings-mock";
+  completeAdminBooking,
+  getAdminBooking,
+  postAdminBookingMessage,
+} from "@/features/admin-dashboard/services/admin-bookings-service";
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -55,43 +63,94 @@ function PaymentBadge({
   );
 }
 
-export function AdminBookingDetailView({ id }: { id: string }) {
-  const seed = getAdminBookingDetail(id);
-  const [booking, setBooking] = useState<AdminBookingDetail | null>(
-    seed ?? null,
+function MessageBookingModal({
+  open,
+  booking,
+  onClose,
+  onSend,
+}: {
+  open: boolean;
+  booking: AdminBookingDetail;
+  onClose: () => void;
+  onSend: (body: string) => Promise<boolean>;
+}) {
+  const [body, setBody] = useState("");
+  const [sending, setSending] = useState(false);
+
+  return (
+    <Modal
+      isOpen={open}
+      onClose={onClose}
+      showCloseButton={false}
+      className="max-w-md"
+    >
+      <div className="overflow-hidden rounded-2xl border border-[#E8EEF5] bg-white shadow-xl">
+        <div className="border-b border-[#E8EEF5] px-5 py-4">
+          <h2 className="text-lg font-bold tracking-tight text-navy">
+            Message {booking.code}
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-navy/55">
+            Sent to the booking chat, visible to {booking.careseeker.name} and{" "}
+            {booking.caregiver.name}.
+          </p>
+        </div>
+        <div className="px-5 py-4">
+          <textarea
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+            rows={4}
+            placeholder="Write a message"
+            className="w-full resize-none rounded-xl border border-[#D7E0EA] bg-white px-3 py-2.5 text-sm text-navy outline-none placeholder:text-navy/40 focus:border-brand-blue"
+          />
+        </div>
+        <div className="flex items-center justify-end gap-2 border-t border-[#E8EEF5] px-5 py-4">
+          <Button variant="secondary" onClick={onClose} className="rounded-full">
+            Cancel
+          </Button>
+          <Button
+            disabled={!body.trim() || sending}
+            onClick={async () => {
+              setSending(true);
+              const ok = await onSend(body.trim());
+              setSending(false);
+              if (ok) setBody("");
+            }}
+            className="rounded-full"
+          >
+            Send message
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
+}
+
+export function AdminBookingDetailView({ id }: { id: string }) {
+  const { data, error, loading, reload } = useAdminQuery(
+    async () => mapBookingDetail(await getAdminBooking(id), id),
+    [id],
+  );
+  const { run } = useAdminAction(reload);
+  const booking = data;
   const [completeOpen, setCompleteOpen] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
   const [messageOpen, setMessageOpen] = useState(false);
-  const messageRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!messageOpen) return;
-    function onPointerDown(event: MouseEvent) {
-      if (!messageRef.current?.contains(event.target as Node)) {
-        setMessageOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", onPointerDown);
-    return () => document.removeEventListener("mousedown", onPointerDown);
-  }, [messageOpen]);
 
   if (!booking) {
+    if (loading) {
+      return (
+        <AdminDetailLoading title="Bookings" subtitle="Loading booking…" />
+      );
+    }
     return (
-      <AdminShell>
-        <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
-          <AdminTopbar title="Bookings" subtitle="Booking not found." />
-          <div className="rounded-2xl border border-dashed border-[#D7E0EA] bg-white px-6 py-16 text-center">
-            <p className="text-sm text-navy/50">No booking for this id.</p>
-            <Link
-              href="/admin/bookings"
-              className="mt-4 inline-flex text-sm font-medium text-brand-blue hover:underline"
-            >
-              Back to bookings
-            </Link>
-          </div>
-        </div>
-      </AdminShell>
+      <AdminDetailError
+        title="Bookings"
+        subtitle="We couldn't load this booking."
+        message={error ?? "No booking for this id."}
+        backHref="/admin/bookings"
+        backLabel="Back to bookings"
+        onRetry={reload}
+      />
     );
   }
 
@@ -321,50 +380,13 @@ export function AdminBookingDetailView({ id }: { id: string }) {
                   </Button>
                 ) : null}
 
-                <div className="relative" ref={messageRef}>
-                  <Button
-                    variant="secondary"
-                    onClick={() => setMessageOpen((open) => !open)}
-                    className="w-full rounded-full"
-                  >
-                    Message
-                    <ChevronDown className="size-4" aria-hidden />
-                  </Button>
-                  {messageOpen ? (
-                    <div className="absolute inset-x-0 z-20 mt-2 overflow-hidden rounded-xl border border-[#E8EEF5] bg-white py-1 shadow-lg">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMessageOpen(false);
-                          appToast.message(
-                            `Open chat with ${booking.careseeker.name}`,
-                          );
-                        }}
-                        className="flex w-full flex-col items-start px-3.5 py-2.5 text-left hover:bg-surface-soft"
-                      >
-                        <span className="text-sm font-semibold text-navy">
-                          {booking.careseeker.name}
-                        </span>
-                        <span className="text-xs text-navy/45">Careseeker</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMessageOpen(false);
-                          appToast.message(
-                            `Open chat with ${booking.caregiver.name}`,
-                          );
-                        }}
-                        className="flex w-full flex-col items-start px-3.5 py-2.5 text-left hover:bg-surface-soft"
-                      >
-                        <span className="text-sm font-semibold text-navy">
-                          {booking.caregiver.name}
-                        </span>
-                        <span className="text-xs text-navy/45">Caregiver</span>
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
+                <Button
+                  variant="secondary"
+                  onClick={() => setMessageOpen(true)}
+                  className="w-full rounded-full"
+                >
+                  Message
+                </Button>
 
                 {canAct ? (
                   <Button
@@ -402,10 +424,12 @@ export function AdminBookingDetailView({ id }: { id: string }) {
         open={completeOpen}
         booking={booking}
         onClose={() => setCompleteOpen(false)}
-        onConfirm={() => {
-          setBooking(toCompletedBooking(booking));
-          setCompleteOpen(false);
-          appToast.success("Booking marked completed. Payment released.");
+        onConfirm={async ({ reason, note, notify }) => {
+          const ok = await run(
+            () => completeAdminBooking(id, { reason, note, notify }),
+            "Booking marked completed. Payment released.",
+          );
+          if (ok) setCompleteOpen(false);
         }}
       />
       <RefundCareseekerModal
@@ -413,9 +437,23 @@ export function AdminBookingDetailView({ id }: { id: string }) {
         booking={booking}
         onClose={() => setRefundOpen(false)}
         onConfirm={() => {
-          setBooking(toRefundedBooking(booking));
-          setRefundOpen(false);
-          appToast.message("Refund issued to careseeker.");
+          // The admin API exposes no booking refund endpoint yet.
+          appToast.error(
+            "Refunds aren't available from the admin API yet.",
+          );
+        }}
+      />
+      <MessageBookingModal
+        open={messageOpen}
+        booking={booking}
+        onClose={() => setMessageOpen(false)}
+        onSend={async (body) => {
+          const ok = await run(
+            () => postAdminBookingMessage(id, { body }),
+            "Message sent.",
+          );
+          if (ok) setMessageOpen(false);
+          return ok;
         }}
       />
     </AdminShell>

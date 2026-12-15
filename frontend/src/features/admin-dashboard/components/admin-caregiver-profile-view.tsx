@@ -4,6 +4,10 @@ import { FileText, LayoutGrid, Star } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  AdminDetailError,
+  AdminDetailLoading,
+} from "@/features/admin-dashboard/components/admin-detail-state";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 import {
@@ -14,10 +18,21 @@ import {
 } from "@/features/admin-dashboard/components/caregiver-profile-modals";
 import {
   caregiverStatusStyles,
-  getAdminCaregiverProfile,
   type AdminCaregiverProfile,
 } from "@/features/admin-dashboard/data/caregivers-mock";
-import { appToast } from "@/lib/toast";
+import { useAdminAction } from "@/features/admin-dashboard/hooks/use-admin-action";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import { mapCaregiverProfile } from "@/features/admin-dashboard/services/admin-detail-mappers";
+import {
+  deleteAdminCaregiver,
+  getAdminCaregiver,
+  getAdminCaregiverBookings,
+  getAdminCaregiverEarnings,
+  getAdminCaregiverReviews,
+  reinstateAdminCaregiver,
+  resetAdminCaregiverPassword,
+  suspendAdminCaregiver,
+} from "@/features/admin-dashboard/services/admin-users-service";
 import { cn } from "@/lib/utils";
 
 type ProfileTab =
@@ -113,10 +128,17 @@ const qualStatusStyles = {
 } as const;
 
 export function AdminCaregiverProfileView({ id }: { id: string }) {
-  const seed = getAdminCaregiverProfile(id);
-  const [profile, setProfile] = useState<AdminCaregiverProfile | null>(
-    seed ?? null,
-  );
+  const { data, error, loading, reload } = useAdminQuery(async () => {
+    const [detail, bookings, reviews, earnings] = await Promise.all([
+      getAdminCaregiver(id),
+      getAdminCaregiverBookings(id).catch(() => null),
+      getAdminCaregiverReviews(id).catch(() => null),
+      getAdminCaregiverEarnings(id).catch(() => null),
+    ]);
+    return mapCaregiverProfile(detail, { bookings, reviews, earnings }, id);
+  }, [id]);
+  const { run } = useAdminAction(reload);
+  const profile = data;
   const [tab, setTab] = useState<ProfileTab>("overview");
   const [resetOpen, setResetOpen] = useState(false);
   const [resetSentOpen, setResetSentOpen] = useState(false);
@@ -130,24 +152,23 @@ export function AdminCaregiverProfileView({ id }: { id: string }) {
   );
 
   if (!profile) {
+    if (loading) {
+      return (
+        <AdminDetailLoading
+          title="Caregiver profile"
+          subtitle="Loading profile…"
+        />
+      );
+    }
     return (
-      <AdminShell>
-        <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
-          <AdminTopbar
-            title="Caregiver profile"
-            subtitle="Profile not found."
-          />
-          <div className="rounded-2xl border border-dashed border-[#D7E0EA] bg-white px-6 py-16 text-center">
-            <p className="text-sm text-navy/50">No caregiver for this id.</p>
-            <Link
-              href="/admin/caregivers"
-              className="mt-4 inline-flex text-sm font-medium text-brand-blue hover:underline"
-            >
-              Back to caregivers
-            </Link>
-          </div>
-        </div>
-      </AdminShell>
+      <AdminDetailError
+        title="Caregiver profile"
+        subtitle="We couldn't load this profile."
+        message={error ?? "No caregiver for this id."}
+        backHref="/admin/caregivers"
+        backLabel="Back to caregivers"
+        onRetry={reload}
+      />
     );
   }
 
@@ -227,14 +248,29 @@ export function AdminCaregiverProfileView({ id }: { id: string }) {
               >
                 Reset password
               </Button>
-              <Button
-                variant="ghost"
-                onClick={() => setSuspendOpen(true)}
-                disabled={profile.status === "suspended"}
-                className="rounded-full text-danger hover:bg-danger/5 hover:text-danger"
-              >
-                Suspend
-              </Button>
+              {profile.status === "suspended" ? (
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    void run(
+                      () => reinstateAdminCaregiver(id),
+                      `${profile.name} reinstated.`,
+                    )
+                  }
+                  className="rounded-full"
+                >
+                  Reinstate
+                </Button>
+              ) : (
+                <Button
+                  variant="ghost"
+                  onClick={() => setSuspendOpen(true)}
+                  disabled={profile.status === "deactivated"}
+                  className="rounded-full text-danger hover:bg-danger/5 hover:text-danger"
+                >
+                  Suspend
+                </Button>
+              )}
               <Button
                 variant="secondary"
                 onClick={() => setDeleteOpen(true)}
@@ -282,18 +318,15 @@ export function AdminCaregiverProfileView({ id }: { id: string }) {
         email={profile.email}
         phone={profile.phone}
         onClose={() => setResetOpen(false)}
-        onSend={({ signOutAll }) => {
-          setSignedOutAll(signOutAll);
-          setProfile((current) =>
-            current
-              ? {
-                  ...current,
-                  passwordResetLabel: "Today, just now",
-                }
-              : current,
+        onSend={async ({ channels, reason, signOutAll }) => {
+          const ok = await run(() =>
+            resetAdminCaregiverPassword(id, { channels, reason, signOutAll }),
           );
-          setResetOpen(false);
-          setResetSentOpen(true);
+          if (ok) {
+            setSignedOutAll(signOutAll);
+            setResetOpen(false);
+            setResetSentOpen(true);
+          }
         }}
       />
       <ResetLinkSentModal
@@ -307,18 +340,12 @@ export function AdminCaregiverProfileView({ id }: { id: string }) {
         name={profile.name}
         firstName={profile.firstName}
         onClose={() => setSuspendOpen(false)}
-        onSuspend={() => {
-          setProfile((current) =>
-            current
-              ? {
-                  ...current,
-                  status: "suspended",
-                  statusLabel: "Suspended",
-                }
-              : current,
+        onSuspend={async (payload) => {
+          const ok = await run(
+            () => suspendAdminCaregiver(id, payload),
+            `${profile.name} suspended.`,
           );
-          setSuspendOpen(false);
-          appToast.message(`${profile.name} suspended.`);
+          if (ok) setSuspendOpen(false);
         }}
       />
       <DeleteCaregiverModal
@@ -327,18 +354,12 @@ export function AdminCaregiverProfileView({ id }: { id: string }) {
         activeBookingCode={profile.activeBookingCode}
         availableBalance={profile.earnings.availableLabel}
         onClose={() => setDeleteOpen(false)}
-        onDelete={() => {
-          setProfile((current) =>
-            current
-              ? {
-                  ...current,
-                  status: "deactivated",
-                  statusLabel: "Deactivated",
-                }
-              : current,
+        onDelete={async () => {
+          const ok = await run(
+            () => deleteAdminCaregiver(id),
+            "Account marked for deletion.",
           );
-          setDeleteOpen(false);
-          appToast.message("Account marked for deletion.");
+          if (ok) setDeleteOpen(false);
         }}
       />
     </AdminShell>

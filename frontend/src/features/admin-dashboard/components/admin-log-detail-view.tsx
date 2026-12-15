@@ -4,17 +4,24 @@ import { Check, FileCode2, LayoutGrid, Paperclip } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  AdminDetailError,
+  AdminDetailLoading,
+} from "@/features/admin-dashboard/components/admin-detail-state";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 import { MarkLogResolvedModal } from "@/features/admin-dashboard/components/log-modals";
+import { logStatusStyles } from "@/features/admin-dashboard/data/logs-mock";
+import { useAdminAction } from "@/features/admin-dashboard/hooks/use-admin-action";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import { mapLogDetail } from "@/features/admin-dashboard/services/admin-detail-mappers";
 import {
-  getAdminLogDetail,
-  logRootCauses,
-  logStatusStyles,
-  type AdminLogDetail,
-  type AdminLogNote,
-} from "@/features/admin-dashboard/data/logs-mock";
-import { appToast } from "@/lib/toast";
+  addAdminLogNote,
+  getAdminLog,
+  reopenAdminLog,
+  replayAdminLog,
+  resolveAdminLog,
+} from "@/features/admin-dashboard/services/admin-misc-service";
 import { cn } from "@/lib/utils";
 
 function Card({
@@ -49,65 +56,43 @@ function MetaRow({ label, value }: { label: string; value: ReactNode }) {
 }
 
 export function AdminLogDetailView({ id }: { id: string }) {
-  const seed = getAdminLogDetail(id);
-  const [log, setLog] = useState<AdminLogDetail | null>(seed);
+  const { data, error, loading, reload } = useAdminQuery(
+    async () => mapLogDetail(await getAdminLog(id), id),
+    [id],
+  );
+  const { run } = useAdminAction(reload);
+  const log = data;
   const [noteDraft, setNoteDraft] = useState("");
   const [resolveOpen, setResolveOpen] = useState(false);
 
   if (!log) {
+    if (loading) {
+      return <AdminDetailLoading title="Logs" subtitle="Loading log…" />;
+    }
     return (
-      <AdminShell>
-        <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
-          <AdminTopbar title="Logs" subtitle="Log not found." />
-          <div className="rounded-2xl border border-dashed border-[#D7E0EA] bg-white px-6 py-16 text-center">
-            <p className="text-sm text-navy/50">No log for this id.</p>
-            <Link
-              href="/admin/logs"
-              className="mt-4 inline-flex text-sm font-medium text-brand-blue hover:underline"
-            >
-              Back to logs
-            </Link>
-          </div>
-        </div>
-      </AdminShell>
+      <AdminDetailError
+        title="Logs"
+        subtitle="We couldn't load this log."
+        message={error ?? "No log for this id."}
+        backHref="/admin/logs"
+        backLabel="Back to logs"
+        onRetry={reload}
+      />
     );
   }
 
   const status = logStatusStyles[log.status];
   const isResolved = log.status === "resolved";
 
-  function addNote() {
+  async function addNote() {
     const body = noteDraft.trim();
-    if (!body || !log) return;
-    const next: AdminLogNote = {
-      id: `note-${Date.now()}`,
-      authorName: "Adaeze Okafor",
-      authorInitials: "AO",
-      authorRole: "Admin",
-      timeLabel: "Just now",
-      body,
-    };
-    setLog({ ...log, notes: [...log.notes, next] });
-    setNoteDraft("");
-    appToast.success("Note added");
+    if (!body) return;
+    const ok = await run(() => addAdminLogNote(id, { body }), "Note added");
+    if (ok) setNoteDraft("");
   }
 
   function replayWebhook() {
-    if (!log) return;
-    setLog({
-      ...log,
-      resolveSummary: {
-        ...log.resolveSummary,
-        webhookReplay: "Succeeded at just now",
-      },
-      booking: {
-        ...log.booking,
-        paymentBadge: "Paid",
-        paymentStatus: "Confirmed just now",
-      },
-      alert: log.alert.replace("unpaid", "updating"),
-    });
-    appToast.success("Webhook replayed");
+    void run(() => replayAdminLog(id), "Webhook replayed");
   }
 
   return (
@@ -197,20 +182,22 @@ export function AdminLogDetailView({ id }: { id: string }) {
               <p className="mt-3 text-sm leading-relaxed text-navy/75">
                 {log.description}
               </p>
-              <div className="mt-4 inline-flex items-center gap-3 rounded-xl border border-[#E8EEF5] bg-[#F8FAFC] px-3 py-2.5">
-                <span className="inline-flex size-10 items-center justify-center rounded-lg bg-white text-brand-blue ring-1 ring-[#E8EEF5]">
-                  <FileCode2 className="size-5" aria-hidden />
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-navy">
-                    {log.attachment.name}
-                  </p>
-                  <p className="text-xs text-navy/45">
-                    {log.attachment.sizeLabel}
-                  </p>
+              {log.attachment.name ? (
+                <div className="mt-4 inline-flex items-center gap-3 rounded-xl border border-[#E8EEF5] bg-[#F8FAFC] px-3 py-2.5">
+                  <span className="inline-flex size-10 items-center justify-center rounded-lg bg-white text-brand-blue ring-1 ring-[#E8EEF5]">
+                    <FileCode2 className="size-5" aria-hidden />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-navy">
+                      {log.attachment.name}
+                    </p>
+                    <p className="text-xs text-navy/45">
+                      {log.attachment.sizeLabel}
+                    </p>
+                  </div>
+                  <Paperclip className="ml-2 size-4 text-navy/35" aria-hidden />
                 </div>
-                <Paperclip className="ml-2 size-4 text-navy/35" aria-hidden />
-              </div>
+              ) : null}
             </Card>
 
             <Card
@@ -290,7 +277,7 @@ export function AdminLogDetailView({ id }: { id: string }) {
                 <div className="mt-2 flex justify-end">
                   <Button
                     size="sm"
-                    onClick={addNote}
+                    onClick={() => void addNote()}
                     disabled={!noteDraft.trim()}
                     className="rounded-full"
                   >
@@ -389,19 +376,9 @@ export function AdminLogDetailView({ id }: { id: string }) {
                 {isResolved ? (
                   <Button
                     variant="secondary"
-                    onClick={() => {
-                      setLog({
-                        ...log,
-                        status: "open",
-                        resolution: undefined,
-                        booking: {
-                          ...log.booking,
-                          paymentBadge: "Unpaid",
-                          paymentStatus: "Charged, not confirmed",
-                        },
-                      });
-                      appToast.success("Log reopened");
-                    }}
+                    onClick={() =>
+                      void run(() => reopenAdminLog(id), "Log reopened")
+                    }
                     className="w-full rounded-full"
                   >
                     Reopen log
@@ -435,36 +412,12 @@ export function AdminLogDetailView({ id }: { id: string }) {
         open={resolveOpen}
         log={log}
         onClose={() => setResolveOpen(false)}
-        onResolve={({ rootCause, fixVersion, note }) => {
-          const causeLabel =
-            logRootCauses.find((item) => item.id === rootCause)?.label ??
-            rootCause;
-          const resolutionNote: AdminLogNote = {
-            id: `note-resolve-${Date.now()}`,
-            authorName: "Kunle Afolabi",
-            authorInitials: "KA",
-            authorRole: "Developer",
-            timeLabel: "Just now",
-            body: `${note} (${fixVersion})`,
-          };
-          setLog({
-            ...log,
-            status: "resolved",
-            notes: [...log.notes, resolutionNote],
-            booking: {
-              ...log.booking,
-              paymentBadge: "Paid",
-              paymentStatus: "Confirmed at 10:12 AM",
-            },
-            resolution: {
-              resolvedBy: "Kunle Afolabi",
-              resolvedAtLabel: "Dec 5, 2026, 10:14 AM",
-              rootCause: causeLabel.toLowerCase(),
-              summary: `Booking ${log.booking.code} is now paid.`,
-            },
-          });
-          setResolveOpen(false);
-          appToast.success("Log marked as resolved");
+        onResolve={async ({ rootCause, fixVersion, note }) => {
+          const ok = await run(
+            () => resolveAdminLog(id, { rootCause, fixVersion, note }),
+            "Log marked as resolved",
+          );
+          if (ok) setResolveOpen(false);
         }}
       />
     </AdminShell>

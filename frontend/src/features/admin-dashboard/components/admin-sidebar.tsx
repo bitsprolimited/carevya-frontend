@@ -16,9 +16,11 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
-import { adminNavBadges } from "@/features/admin-dashboard/data/mock";
-import { LogoutConfirmModal } from "@/features/dashboard/components/logout-confirm-modal";
+import { useEffect, useState } from "react";
+import { getAdminVerificationsSummary } from "@/features/admin-dashboard/services/admin-verifications-service";
+import { getAdminReportsSummary } from "@/features/admin-dashboard/services/admin-reports-service";
+import { getAdminSupportSummary } from "@/features/admin-dashboard/services/admin-support-service";
+import { AdminLogoutModal } from "@/features/admin-dashboard/components/admin-logout-modal";
 import { assets } from "@/lib/assets";
 import { cn } from "@/lib/utils";
 
@@ -28,7 +30,6 @@ const menuLinks = [
     href: "/admin/verifications",
     label: "Verifications",
     icon: ShieldCheck,
-    badge: adminNavBadges.verifications,
   },
   { href: "/admin/caregivers", label: "Caregivers", icon: Users },
   { href: "/admin/careseekers", label: "Careseekers", icon: BookUser },
@@ -38,13 +39,11 @@ const menuLinks = [
     href: "/admin/reports",
     label: "Reports",
     icon: FileBarChart2,
-    badge: adminNavBadges.reports,
   },
   {
     href: "/admin/support",
     label: "Support inbox",
     icon: Inbox,
-    badge: adminNavBadges.support,
   },
 ] as const;
 
@@ -97,11 +96,54 @@ export function AdminSidebar({
 }) {
   const pathname = usePathname();
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [badges, setBadges] = useState({
+    verifications: 0,
+    reports: 0,
+    support: 0,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.allSettled([
+      getAdminVerificationsSummary(),
+      getAdminReportsSummary(),
+      getAdminSupportSummary(),
+    ]).then(([verifications, reports, support]) => {
+      if (cancelled) return;
+      setBadges({
+        verifications:
+          verifications.status === "fulfilled"
+            ? Number(verifications.value.counts?.pending ?? 0)
+            : 0,
+        reports:
+          reports.status === "fulfilled"
+            ? Number(
+                (reports.value.counts as { open?: number } | undefined)?.open ??
+                  0,
+              )
+            : 0,
+        support:
+          support.status === "fulfilled"
+            ? Number(support.value.unreadThreads ?? support.value.open ?? 0)
+            : 0,
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const isActive = (href: string, exact?: boolean) =>
     exact
       ? pathname === href
       : pathname === href || pathname.startsWith(`${href}/`);
+
+  const badgeFor = (href: string) => {
+    if (href === "/admin/verifications") return badges.verifications || undefined;
+    if (href === "/admin/reports") return badges.reports || undefined;
+    if (href === "/admin/support") return badges.support || undefined;
+    return undefined;
+  };
 
   return (
     <>
@@ -145,7 +187,7 @@ export function AdminSidebar({
                     label={link.label}
                     icon={link.icon}
                     active={isActive(link.href, "exact" in link && link.exact)}
-                    badge={"badge" in link ? link.badge : undefined}
+                    badge={badgeFor(link.href)}
                   />
                 </span>
               ))}
@@ -186,7 +228,7 @@ export function AdminSidebar({
         </div>
       </aside>
 
-      <LogoutConfirmModal
+      <AdminLogoutModal
         open={logoutOpen}
         onClose={() => setLogoutOpen(false)}
       />

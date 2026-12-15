@@ -5,12 +5,28 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
+import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
 import {
-  adminReportList,
   reportPeriodFilters,
   reportStatusStyles,
+  type AdminReportListItem,
   type ReportStatus,
 } from "@/features/admin-dashboard/data/reports-mock";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import {
+  fetchAllPages,
+  totalPagesOf,
+} from "@/features/admin-dashboard/services/admin-list-utils";
+import {
+  asArray,
+  asRecord,
+  num,
+} from "@/features/admin-dashboard/services/admin-mappers";
+import {
+  getAdminReports,
+  getAdminReportsSummary,
+} from "@/features/admin-dashboard/services/admin-reports-service";
+import { mapReportRow } from "@/features/admin-dashboard/services/admin-view-mappers";
 import { cn } from "@/lib/utils";
 
 type TabId = "open" | "investigating" | "resolved" | "all";
@@ -27,26 +43,53 @@ export function AdminReportsView() {
   const [query, setQuery] = useState("");
   const [period, setPeriod] = useState("this_month");
 
-  const counts = useMemo(() => {
-    const open = adminReportList.filter((item) => item.status === "open").length;
-    const investigating = adminReportList.filter(
-      (item) => item.status === "investigating",
-    ).length;
-    const resolved = adminReportList.filter(
-      (item) => item.status === "resolved",
-    ).length;
+  const { data, error, loading, reload } = useAdminQuery(async () => {
+    const [rawRows, summary] = await Promise.all([
+      fetchAllPages(async (nextPage, size) => {
+        const result = await getAdminReports({
+          page: nextPage,
+          pageSize: size,
+        });
+        return {
+          rows: asArray(result.reports),
+          totalPages: totalPagesOf(result.meta),
+        };
+      }),
+      getAdminReportsSummary().catch(() => null),
+    ]);
     return {
-      open,
-      investigating,
-      // Match design counts where mock is smaller than production totals
-      resolved: Math.max(resolved, 41),
-      all: Math.max(adminReportList.length, 48),
+      reports: rawRows.map(mapReportRow),
+      summary: summary ? asRecord(summary.counts ?? summary) : null,
     };
   }, []);
 
+  const reports: AdminReportListItem[] = useMemo(
+    () => data?.reports ?? [],
+    [data],
+  );
+
+  const counts = useMemo(() => {
+    const byStatus = (status: ReportStatus) =>
+      reports.filter((item) => item.status === status).length;
+    const summary = data?.summary;
+    return {
+      open: summary ? num(summary.open, byStatus("open")) : byStatus("open"),
+      investigating: summary
+        ? num(
+            summary.investigating ?? summary.in_review,
+            byStatus("investigating"),
+          )
+        : byStatus("investigating"),
+      resolved: summary
+        ? num(summary.resolved, byStatus("resolved"))
+        : byStatus("resolved"),
+      all: summary ? num(summary.all ?? summary.total, reports.length) : reports.length,
+    };
+  }, [reports, data]);
+
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return adminReportList.filter((item) => {
+    return reports.filter((item) => {
       if (tab !== "all" && item.status !== tab) return false;
       if (!q) return true;
       return (
@@ -57,7 +100,7 @@ export function AdminReportsView() {
         item.bookingCode.toLowerCase().includes(q)
       );
     });
-  }, [tab, query, period]);
+  }, [reports, tab, query, period]);
 
   return (
     <AdminShell>
@@ -124,6 +167,12 @@ export function AdminReportsView() {
               </label>
             </div>
           </div>
+
+          {error ? (
+            <div className="border-b border-[#E8EEF5] px-5 py-3">
+              <AdminInlineError message={error} onRetry={reload} />
+            </div>
+          ) : null}
 
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-sm">
@@ -225,7 +274,11 @@ export function AdminReportsView() {
                       colSpan={7}
                       className="px-5 py-12 text-center text-sm text-navy/45"
                     >
-                      No reports match these filters.
+                      {loading
+                        ? "Loading reports…"
+                        : error
+                          ? "No reports to show."
+                          : "No reports match these filters."}
                     </td>
                   </tr>
                 ) : null}

@@ -9,28 +9,50 @@ import {
   EditAdminModal,
   InviteAdminModal,
 } from "@/features/admin-dashboard/components/team-modals";
+import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
 import {
   adminTeamRoleStyles,
   adminTeamStatusStyles,
-  initialAdminTeamMembers,
   type AdminTeamMember,
   type AdminTeamRole,
 } from "@/features/admin-dashboard/data/team-mock";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import { useAdminSession } from "@/features/admin-dashboard/hooks/use-admin-session";
+import { asArray } from "@/features/admin-dashboard/services/admin-mappers";
+import {
+  getAdminTeam,
+  inviteAdmin,
+  resendAdminInvite,
+  updateAdminTeamMember,
+} from "@/features/admin-dashboard/services/admin-misc-service";
+import { mapTeamRow } from "@/features/admin-dashboard/services/admin-view-mappers";
+import { ApiError } from "@/lib/api";
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
-function initialsFromName(name: string) {
-  return name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
+function errorText(err: unknown) {
+  return err instanceof ApiError || err instanceof Error
+    ? err.message
+    : "Something went wrong.";
+}
+
+/** The admin API only knows `admin` and `super_admin`. */
+function toApiRole(role: AdminTeamRole): "admin" | "super_admin" {
+  return role === "super_admin" ? "super_admin" : "admin";
 }
 
 export function AdminTeamView() {
-  const [members, setMembers] = useState<AdminTeamMember[]>(
-    initialAdminTeamMembers,
+  const currentAdmin = useAdminSession((state) => state.admin);
+  const { data, error, loading, reload } = useAdminQuery(async () => {
+    const result = await getAdminTeam();
+    return asArray(result.team);
+  }, []);
+  const members: AdminTeamMember[] = useMemo(
+    () =>
+      (data ?? []).map((row) =>
+        mapTeamRow(row, currentAdmin?.id, currentAdmin?.email),
+      ),
+    [data, currentAdmin],
   );
   const [query, setQuery] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -74,6 +96,11 @@ export function AdminTeamView() {
         </div>
 
         <section className="overflow-hidden rounded-2xl border border-[#E8EEF5] bg-white shadow-sm">
+          {error ? (
+            <div className="border-b border-[#E8EEF5] px-5 py-3">
+              <AdminInlineError message={error} onRetry={reload} />
+            </div>
+          ) : null}
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-sm">
               <thead className="bg-[#F8FAFC] text-[0.6875rem] tracking-wide text-navy/45 uppercase">
@@ -139,9 +166,18 @@ export function AdminTeamView() {
                         ) : item.status === "invited" ? (
                           <button
                             type="button"
-                            onClick={() =>
-                              appToast.success(`Invite resent to ${item.email}`)
-                            }
+                            onClick={() => {
+                              void resendAdminInvite(item.id)
+                                .then(() => {
+                                  appToast.success(
+                                    `Invite resent to ${item.email}`,
+                                  );
+                                  reload();
+                                })
+                                .catch((err: unknown) =>
+                                  appToast.error(errorText(err)),
+                                );
+                            }}
                             className="text-sm font-semibold text-brand-blue hover:underline"
                           >
                             Resend
@@ -165,7 +201,11 @@ export function AdminTeamView() {
                       colSpan={5}
                       className="px-5 py-12 text-center text-sm text-navy/45"
                     >
-                      No admins match this search.
+                      {loading
+                        ? "Loading team…"
+                        : error
+                          ? "No admins to show."
+                          : "No admins match this search."}
                     </td>
                   </tr>
                 ) : null}
@@ -186,28 +226,17 @@ export function AdminTeamView() {
       <InviteAdminModal
         open={inviteOpen}
         onClose={() => setInviteOpen(false)}
-        onInvite={({ name, email, role }) => {
-          const id = email.split("@")[0] ?? `admin-${Date.now()}`;
-          const next: AdminTeamMember = {
-            id,
-            name,
-            email,
-            initials: initialsFromName(name) || "AD",
-            role,
-            lastActiveLabel: "Invite sent just now",
-            status: "invited",
-          };
-          setMembers((rows) => {
-            const existing = rows.findIndex((item) => item.email === email);
-            if (existing >= 0) {
-              const copy = [...rows];
-              copy[existing] = { ...copy[existing], ...next, id: copy[existing].id };
-              return copy;
+        onInvite={({ email, role }) => {
+          void (async () => {
+            try {
+              await inviteAdmin({ email, role: toApiRole(role) });
+              setInviteOpen(false);
+              appToast.success(`Invite sent to ${email}`);
+              reload();
+            } catch (err) {
+              appToast.error(errorText(err));
             }
-            return [...rows, next];
-          });
-          setInviteOpen(false);
-          appToast.success(`Invite sent to ${email}`);
+          })();
         }}
       />
 
@@ -215,23 +244,22 @@ export function AdminTeamView() {
         open={Boolean(editMember)}
         member={editMember}
         onClose={() => setEditId(null)}
-        onSave={({ name, email, role }) => {
+        onSave={({ name, role }) => {
           if (!editMember) return;
-          setMembers((rows) =>
-            rows.map((row) =>
-              row.id === editMember.id
-                ? {
-                    ...row,
-                    name,
-                    email,
-                    role,
-                    initials: initialsFromName(name) || row.initials,
-                  }
-                : row,
-            ),
-          );
-          setEditId(null);
-          appToast.success("Admin updated");
+          const memberId = editMember.id;
+          void (async () => {
+            try {
+              await updateAdminTeamMember(memberId, {
+                name,
+                role: toApiRole(role),
+              });
+              setEditId(null);
+              appToast.success("Admin updated");
+              reload();
+            } catch (err) {
+              appToast.error(errorText(err));
+            }
+          })();
         }}
       />
     </AdminShell>

@@ -4,9 +4,10 @@ import { Bell, ChevronDown, LogOut, Settings, Users } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { LogoutConfirmModal } from "@/features/dashboard/components/logout-confirm-modal";
+import { AdminLogoutModal } from "@/features/admin-dashboard/components/admin-logout-modal";
+import { useAdminSession } from "@/features/admin-dashboard/hooks/use-admin-session";
+import { getAdminNotifications } from "@/features/admin-dashboard/services/admin-misc-service";
 import { assets } from "@/lib/assets";
-import { useSession } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 
 export function AdminAccountControls({
@@ -14,12 +15,14 @@ export function AdminAccountControls({
 }: {
   showName?: boolean;
 }) {
-  const { data: session } = useSession();
-  const displayName = session?.user?.name?.trim() || "Adaeze Okafor";
-  const avatarUrl = session?.user?.image || assets.defaultAvatar;
+  const admin = useAdminSession((state) => state.admin);
+  const displayName = admin?.name?.trim() || admin?.email || "Admin";
+  const roleLabel =
+    admin?.role === "super_admin" ? "Super admin" : "Admin";
 
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [unread, setUnread] = useState(0);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -33,6 +36,20 @@ export function AdminAccountControls({
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, [userMenuOpen]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void getAdminNotifications()
+      .then((data) => {
+        if (!cancelled) setUnread(data.unread ?? 0);
+      })
+      .catch(() => {
+        if (!cancelled) setUnread(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <>
       <div className="flex items-center gap-2 sm:gap-3">
@@ -42,7 +59,9 @@ export function AdminAccountControls({
           className="relative inline-flex size-10 items-center justify-center rounded-full border border-[#E8EEF5] bg-white text-navy/60 transition-colors hover:bg-surface-soft hover:text-navy"
         >
           <Bell className="size-4" aria-hidden />
-          <span className="absolute top-2 right-2 size-1.5 rounded-full bg-danger" />
+          {unread > 0 ? (
+            <span className="absolute top-2 right-2 size-1.5 rounded-full bg-danger" />
+          ) : null}
         </Link>
 
         <div className="relative" ref={userMenuRef}>
@@ -56,7 +75,7 @@ export function AdminAccountControls({
           >
             <span className="relative size-8 overflow-hidden rounded-full bg-[#EAF2FF]">
               <Image
-                src={avatarUrl}
+                src={assets.defaultAvatar}
                 alt=""
                 fill
                 sizes="32px"
@@ -69,7 +88,7 @@ export function AdminAccountControls({
                   {displayName}
                 </span>
                 <span className="block text-[0.6875rem] text-navy/45">
-                  Admin
+                  {roleLabel}
                 </span>
               </span>
             ) : null}
@@ -116,7 +135,7 @@ export function AdminAccountControls({
         </div>
       </div>
 
-      <LogoutConfirmModal
+      <AdminLogoutModal
         open={logoutOpen}
         onClose={() => setLogoutOpen(false)}
       />

@@ -12,13 +12,22 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
+import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
 import {
-  adminCareseekerList,
   careseekerAreaFilters,
   careseekerSortOptions,
   careseekerStatusStyles,
+  type AdminCareseekerListItem,
   type AdminCareseekerStatus,
 } from "@/features/admin-dashboard/data/careseekers-mock";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import {
+  fetchAllPages,
+  totalPagesOf,
+} from "@/features/admin-dashboard/services/admin-list-utils";
+import { asArray } from "@/features/admin-dashboard/services/admin-mappers";
+import { getAdminCareseekers } from "@/features/admin-dashboard/services/admin-users-service";
+import { mapCareseekerRow } from "@/features/admin-dashboard/services/admin-view-mappers";
 import { cn } from "@/lib/utils";
 
 type TabId = "all" | "active" | "suspended" | "deletion_requested";
@@ -45,27 +54,46 @@ export function AdminCareseekersView() {
   const [pageSize, setPageSize] = useState(10);
   const [jumpPage, setJumpPage] = useState("");
 
+  const { data, error, loading, reload } = useAdminQuery(async () => {
+    const rawRows = await fetchAllPages(async (nextPage, size) => {
+      const result = await getAdminCareseekers({
+        page: nextPage,
+        pageSize: size,
+      });
+      return {
+        rows: asArray(result.careseekers),
+        totalPages: totalPagesOf(result.meta),
+      };
+    });
+    return rawRows.map(mapCareseekerRow);
+  }, []);
+
+  const careseekers: AdminCareseekerListItem[] = useMemo(
+    () => data ?? [],
+    [data],
+  );
+
   const counts = useMemo(() => {
-    const active = adminCareseekerList.filter(
+    const active = careseekers.filter(
       (item) => item.status === "active" || item.status === "open_report",
     ).length;
-    const suspended = adminCareseekerList.filter(
+    const suspended = careseekers.filter(
       (item) => item.status === "suspended",
     ).length;
-    const deletionRequested = adminCareseekerList.filter(
+    const deletionRequested = careseekers.filter(
       (item) => item.status === "deletion_requested",
     ).length;
     return {
-      all: adminCareseekerList.length,
+      all: careseekers.length,
       active,
       suspended,
       deletion_requested: deletionRequested,
     };
-  }, []);
+  }, [careseekers]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let rows = adminCareseekerList.filter((item) => {
+    let rows = careseekers.filter((item) => {
       if (!matchesTab(item.status, tab)) return false;
       if (area !== "all" && item.area.toLowerCase() !== area) return false;
       if (!q) return true;
@@ -78,11 +106,12 @@ export function AdminCareseekersView() {
 
     rows = [...rows].sort((a, b) => {
       if (sort === "bookings") return b.bookings - a.bookings;
-      if (sort === "oldest") return a.name.localeCompare(b.name);
-      return b.name.localeCompare(a.name) * -1;
+      return 0;
     });
+    // API returns newest first; keep that order for "newest".
+    if (sort === "oldest") rows = [...rows].reverse();
     return rows;
-  }, [tab, query, area, sort]);
+  }, [careseekers, tab, query, area, sort]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -200,6 +229,12 @@ export function AdminCareseekersView() {
             </div>
           </div>
 
+          {error ? (
+            <div className="border-b border-[#E8EEF5] px-5 py-3">
+              <AdminInlineError message={error} onRetry={reload} />
+            </div>
+          ) : null}
+
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-sm">
               <thead className="bg-[#F8FAFC] text-[0.6875rem] tracking-wide text-navy/45 uppercase">
@@ -273,7 +308,11 @@ export function AdminCareseekersView() {
                       colSpan={6}
                       className="px-5 py-12 text-center text-sm text-navy/45"
                     >
-                      No careseekers match these filters.
+                      {loading
+                        ? "Loading careseekers…"
+                        : error
+                          ? "No careseekers to show."
+                          : "No careseekers match these filters."}
                     </td>
                   </tr>
                 ) : null}

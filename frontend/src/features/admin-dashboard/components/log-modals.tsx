@@ -57,17 +57,13 @@ export function MarkLogResolvedModal({
 }) {
   const [rootCause, setRootCause] = useState<string>(logRootCauses[0].id);
   const [fixVersion, setFixVersion] = useState<string>(logFixVersions[0]);
-  const [note, setNote] = useState(
-    "Replayed the webhook after Paystack recovered at 9:20 AM. Added a retry with backoff so a timeout no longer leaves a booking unpaid.",
-  );
+  const [note, setNote] = useState("");
 
   useEffect(() => {
     if (!open) return;
     setRootCause(logRootCauses[0].id);
     setFixVersion(logFixVersions[0]);
-    setNote(
-      "Replayed the webhook after Paystack recovered at 9:20 AM. Added a retry with backoff so a timeout no longer leaves a booking unpaid.",
-    );
+    setNote("");
   }, [open, log.id]);
 
   return (

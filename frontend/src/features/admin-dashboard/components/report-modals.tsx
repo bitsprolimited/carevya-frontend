@@ -67,7 +67,7 @@ export function ResolveReportModal({
     caregiverActionsOnResolve[0],
   );
   const [message, setMessage] = useState(
-    `We've refunded half of the night because the shift ended at 2:15 AM. ${report.subject.firstName} has received a warning about leaving shifts without handing over.`,
+    `We've reviewed report ${report.code} and made a decision. ${report.subject.firstName} and ${report.reporter.firstName} have both been notified.`,
   );
 
   useEffect(() => {
@@ -76,7 +76,7 @@ export function ResolveReportModal({
     setPartialAmount(defaults.partialRefundLabel);
     setCaregiverAction(caregiverActionsOnResolve[0]);
     setMessage(
-      `We've refunded half of the night because the shift ended at 2:15 AM. ${report.subject.firstName} has received a warning about leaving shifts without handing over.`,
+      `We've reviewed report ${report.code} and made a decision. ${report.subject.firstName} and ${report.reporter.firstName} have both been notified.`,
     );
   }, [open, report, defaults.partialRefundLabel]);
 
@@ -272,7 +272,7 @@ export function SuspendFromReportModal({
   const [reason, setReason] = useState<string>(reportSuspendReasons[0]);
   const [until, setUntil] = useState<string>(reportSuspendUntilOptions[0]);
   const [message, setMessage] = useState(
-    `Hi ${report.subject.firstName}, we've paused your account while we look into report ${report.code} about the overnight shift on 20 Oct. We'll update you within 48 hours.`,
+    `Hi ${report.subject.firstName}, we've paused your account while we look into report ${report.code}. We'll update you within 48 hours.`,
   );
   const [notifyCareseekers, setNotifyCareseekers] = useState(true);
 
@@ -281,7 +281,7 @@ export function SuspendFromReportModal({
     setReason(reportSuspendReasons[0]);
     setUntil(reportSuspendUntilOptions[0]);
     setMessage(
-      `Hi ${report.subject.firstName}, we've paused your account while we look into report ${report.code} about the overnight shift on 20 Oct. We'll update you within 48 hours.`,
+      `Hi ${report.subject.firstName}, we've paused your account while we look into report ${report.code}. We'll update you within 48 hours.`,
     );
     setNotifyCareseekers(true);
   }, [open, report]);

@@ -4,6 +4,10 @@ import { FileText, LayoutGrid } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  AdminDetailError,
+  AdminDetailLoading,
+} from "@/features/admin-dashboard/components/admin-detail-state";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 import {
@@ -16,12 +20,20 @@ import {
 import {
   checkStatusStyles,
   docStatusStyles,
-  getVerificationDetail,
   listStatusStyles,
-  type VerificationDetail,
   type VerificationReference,
 } from "@/features/admin-dashboard/data/verifications-mock";
-import { appToast } from "@/lib/toast";
+import { useAdminAction } from "@/features/admin-dashboard/hooks/use-admin-action";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import { mapVerificationDetail } from "@/features/admin-dashboard/services/admin-detail-mappers";
+import {
+  approveAdminVerification,
+  confirmAdminVerificationReference,
+  getAdminVerification,
+  rejectAdminVerification,
+  requestAdminVerificationInfo,
+  reviewAdminVerificationDocument,
+} from "@/features/admin-dashboard/services/admin-verifications-service";
 import { cn } from "@/lib/utils";
 
 function TagList({ label, items }: { label: string; items: string[] }) {
@@ -74,9 +86,13 @@ function StatusPill({
 }
 
 export function AdminVerificationDetailView({ id }: { id: string }) {
-  const seed = getVerificationDetail(id);
-  const [detail, setDetail] = useState<VerificationDetail | null>(seed ?? null);
-  const [adminNote, setAdminNote] = useState(seed?.adminNote ?? "");
+  const { data, error, loading, reload } = useAdminQuery(
+    async () => mapVerificationDetail(await getAdminVerification(id), id),
+    [id],
+  );
+  const { run } = useAdminAction(reload);
+  const detail = data;
+  const [noteDraft, setNoteDraft] = useState<string | null>(null);
   const [confirmRef, setConfirmRef] = useState<VerificationReference | null>(
     null,
   );
@@ -84,6 +100,8 @@ export function AdminVerificationDetailView({ id }: { id: string }) {
   const [approveOpen, setApproveOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [reviewDocId, setReviewDocId] = useState<string | null>(null);
+
+  const adminNote = noteDraft ?? detail?.adminNote ?? "";
 
   const confirmedRefs = detail?.references.filter(
     (item) => item.status === "confirmed",
@@ -94,114 +112,64 @@ export function AdminVerificationDetailView({ id }: { id: string }) {
   const approveChecklist = useMemo(() => {
     if (!detail) return [];
     return [
-      "Identity (NIN) verified",
-      "Background check clear",
-      "Proof of address reviewed",
+      ...detail.checks.map(
+        (check) => `${check.label}: ${check.statusLabel.toLowerCase()}`,
+      ),
       `${confirmedRefs} of ${detail.references.length} references confirmed`,
-      "Training certificates checked",
     ];
   }, [detail, confirmedRefs]);
 
   if (!detail) {
+    if (loading) {
+      return (
+        <AdminDetailLoading
+          title="Caregiver verification"
+          subtitle="Loading applicant…"
+        />
+      );
+    }
     return (
-      <AdminShell>
-        <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
-          <AdminTopbar
-            title="Caregiver verification"
-            subtitle="Applicant not found."
-          />
-          <div className="rounded-2xl border border-dashed border-[#D7E0EA] bg-white px-6 py-16 text-center">
-            <p className="text-sm text-navy/50">
-              No verification record for this applicant.
-            </p>
-            <Link
-              href="/admin/verifications"
-              className="mt-4 inline-flex text-sm font-medium text-brand-blue hover:underline"
-            >
-              Back to list
-            </Link>
-          </div>
-        </div>
-      </AdminShell>
+      <AdminDetailError
+        title="Caregiver verification"
+        subtitle="We couldn't load this applicant."
+        message={error ?? "No verification record for this applicant."}
+        backHref="/admin/verifications"
+        backLabel="Back to list"
+        onRetry={reload}
+      />
     );
   }
 
   const listStatus = listStatusStyles[detail.status];
   const readOnly = detail.status !== "pending";
 
-  function confirmReference(payload: { reachMethod: string; notes: string }) {
+  async function confirmReference(payload: {
+    reachMethod: string;
+    notes: string;
+  }) {
     if (!confirmRef) return;
-    setDetail((current) => {
-      if (!current) return current;
-      const references = current.references.map((item) =>
-        item.id === confirmRef.id
-          ? { ...item, status: "confirmed" as const }
-          : item,
-      );
-      const confirmed = references.filter(
-        (item) => item.status === "confirmed",
-      ).length;
-      const refsDone = confirmed === references.length;
-      const checks = current.checks.map((item) =>
-        item.id === "references"
-          ? {
-              ...item,
-              status: refsDone ? ("confirmed" as const) : item.status,
-              statusLabel: refsDone ? "Confirmed" : item.statusLabel,
-              note: `${confirmed} of ${references.length} confirmed`,
-            }
-          : item,
-      );
-      return { ...current, references, checks };
-    });
-    setAdminNote(
-      (current) =>
-        `${current}\nReference ${confirmRef.index} confirmed via ${payload.reachMethod}: ${payload.notes}`.trim(),
+    const ok = await run(
+      () =>
+        confirmAdminVerificationReference(id, confirmRef.id, {
+          reachMethod: payload.reachMethod,
+          notes: payload.notes,
+          spokeDirectly: true,
+        }),
+      "Reference marked as confirmed.",
     );
-    setConfirmRef(null);
-    appToast.success("Reference marked as confirmed.");
+    if (ok) setConfirmRef(null);
   }
 
-  function markDocumentVerified(documentId: string, note: string) {
-    setDetail((current) => {
-      if (!current) return current;
-      const documents = current.documents.map((item) =>
-        item.id === documentId
-          ? { ...item, status: "verified" as const }
-          : item,
-      );
-      const doc = current.documents.find((item) => item.id === documentId);
-      const checks = current.checks.map((item) => {
-        if (doc?.kind === "address" && item.id === "address") {
-          return {
-            ...item,
-            status: "verified" as const,
-            statusLabel: "Verified",
-          };
-        }
-        if (doc?.kind === "identity" && item.id === "identity") {
-          return {
-            ...item,
-            status: "verified" as const,
-            statusLabel: "Verified",
-          };
-        }
-        if (doc?.kind === "training" && item.id === "training") {
-          return {
-            ...item,
-            status: "checked" as const,
-            statusLabel: "Checked",
-          };
-        }
-        return item;
-      });
-      return { ...current, documents, checks };
-    });
-    if (note) {
-      setAdminNote((current) => `${current}\n${note}`.trim());
-    }
-    setReviewDocId(null);
-    appToast.success("Document marked as verified.");
+  async function markDocumentVerified(documentId: string, note: string) {
+    const ok = await run(
+      () =>
+        reviewAdminVerificationDocument(id, documentId, {
+          status: "verified",
+          ...(note ? { note } : {}),
+        }),
+      "Document marked as verified.",
+    );
+    if (ok) setReviewDocId(null);
   }
 
   return (
@@ -320,7 +288,7 @@ export function AdminVerificationDetailView({ id }: { id: string }) {
               <p className="mb-1.5 text-sm font-medium text-navy">Admin note</p>
               <textarea
                 value={adminNote}
-                onChange={(event) => setAdminNote(event.target.value)}
+                onChange={(event) => setNoteDraft(event.target.value)}
                 rows={3}
                 disabled={readOnly}
                 className="w-full resize-none rounded-xl border border-[#D7E0EA] bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-brand-blue disabled:bg-[#F8FAFC]"
@@ -493,9 +461,17 @@ export function AdminVerificationDetailView({ id }: { id: string }) {
         open={reuploadOpen}
         firstName={detail.firstName}
         onClose={() => setReuploadOpen(false)}
-        onSend={() => {
-          setReuploadOpen(false);
-          appToast.success("Re-upload request sent.");
+        onSend={async ({ missing, message, remind }) => {
+          const ok = await run(
+            () =>
+              requestAdminVerificationInfo(id, {
+                missing,
+                message,
+                remind,
+              }),
+            "Re-upload request sent.",
+          );
+          if (ok) setReuploadOpen(false);
         }}
       />
       <ApproveCaregiverModal
@@ -503,38 +479,34 @@ export function AdminVerificationDetailView({ id }: { id: string }) {
         name={detail.name}
         checklist={approveChecklist}
         onClose={() => setApproveOpen(false)}
-        onApprove={(note) => {
-          setDetail((current) =>
-            current
-              ? {
-                  ...current,
-                  status: "approved",
-                  statusLabel: "Approved",
-                }
-              : current,
+        onApprove={async (note) => {
+          const combined = [adminNote.trim(), note]
+            .filter(Boolean)
+            .join("\n");
+          const ok = await run(
+            () =>
+              approveAdminVerification(id, combined ? { note: combined } : {}),
+            `${detail.name} approved.`,
           );
-          if (note) setAdminNote((current) => `${current}\n${note}`.trim());
-          setApproveOpen(false);
-          appToast.success(`${detail.name} approved.`);
+          if (ok) setApproveOpen(false);
         }}
       />
       <RejectApplicationModal
         open={rejectOpen}
         firstName={detail.firstName}
         onClose={() => setRejectOpen(false)}
-        onReject={({ reason }) => {
-          setDetail((current) =>
-            current
-              ? {
-                  ...current,
-                  status: "rejected",
-                  statusLabel: "Rejected",
-                }
-              : current,
+        onReject={async ({ reason, message, allowReapply }) => {
+          const ok = await run(
+            () =>
+              rejectAdminVerification(id, {
+                reason,
+                message,
+                allowReapply,
+                ...(adminNote.trim() ? { note: adminNote.trim() } : {}),
+              }),
+            "Application rejected.",
           );
-          setAdminNote((current) => `${current}\nRejected: ${reason}`.trim());
-          setRejectOpen(false);
-          appToast.message("Application rejected.");
+          if (ok) setRejectOpen(false);
         }}
       />
       <ReviewDocumentModal

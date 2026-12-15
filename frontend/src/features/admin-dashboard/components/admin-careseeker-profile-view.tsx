@@ -4,6 +4,10 @@ import { LayoutGrid, Mail, MapPin, Phone } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  AdminDetailError,
+  AdminDetailLoading,
+} from "@/features/admin-dashboard/components/admin-detail-state";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 import {
@@ -14,9 +18,16 @@ import {
 import {
   bookingStatusStyles,
   careseekerStatusStyles,
-  getAdminCareseekerProfile,
-  type AdminCareseekerProfile,
 } from "@/features/admin-dashboard/data/careseekers-mock";
+import { useAdminAction } from "@/features/admin-dashboard/hooks/use-admin-action";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import { mapCareseekerProfile } from "@/features/admin-dashboard/services/admin-detail-mappers";
+import {
+  getAdminCareseeker,
+  getAdminCareseekerBookings,
+  getAdminCareseekerRecipients,
+  resetAdminCareseekerPassword,
+} from "@/features/admin-dashboard/services/admin-users-service";
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -52,34 +63,39 @@ function InfoRow({ label, value }: { label: string; value: string }) {
 }
 
 export function AdminCareseekerProfileView({ id }: { id: string }) {
-  const seed = getAdminCareseekerProfile(id);
-  const [profile, setProfile] = useState<AdminCareseekerProfile | null>(
-    seed ?? null,
-  );
+  const { data, error, loading, reload } = useAdminQuery(async () => {
+    const [detail, recipients, bookings] = await Promise.all([
+      getAdminCareseeker(id),
+      getAdminCareseekerRecipients(id).catch(() => null),
+      getAdminCareseekerBookings(id).catch(() => null),
+    ]);
+    return mapCareseekerProfile(detail, { recipients, bookings }, id);
+  }, [id]);
+  const { run } = useAdminAction(reload);
+  const profile = data;
   const [resetOpen, setResetOpen] = useState(false);
   const [resetSentOpen, setResetSentOpen] = useState(false);
   const [signedOutAll, setSignedOutAll] = useState(true);
   const [suspendOpen, setSuspendOpen] = useState(false);
 
   if (!profile) {
+    if (loading) {
+      return (
+        <AdminDetailLoading
+          title="Careseekers"
+          subtitle="Loading careseeker…"
+        />
+      );
+    }
     return (
-      <AdminShell>
-        <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
-          <AdminTopbar
-            title="Careseekers"
-            subtitle="Families who book care on CareVYA."
-          />
-          <div className="rounded-2xl border border-dashed border-[#D7E0EA] bg-white px-6 py-16 text-center">
-            <p className="text-sm text-navy/50">Careseeker not found.</p>
-            <Link
-              href="/admin/careseekers"
-              className="mt-4 inline-flex text-sm font-medium text-brand-blue hover:underline"
-            >
-              Back to list
-            </Link>
-          </div>
-        </div>
-      </AdminShell>
+      <AdminDetailError
+        title="Careseekers"
+        subtitle="We couldn't load this careseeker."
+        message={error ?? "Careseeker not found."}
+        backHref="/admin/careseekers"
+        backLabel="Back to list"
+        onRetry={reload}
+      />
     );
   }
 
@@ -342,21 +358,15 @@ export function AdminCareseekerProfileView({ id }: { id: string }) {
         email={profile.email}
         phone={profile.phone}
         onClose={() => setResetOpen(false)}
-        onSend={({ signOutAll }) => {
-          setSignedOutAll(signOutAll);
-          setProfile((current) =>
-            current
-              ? {
-                  ...current,
-                  account: {
-                    ...current.account,
-                    passwordReset: "Today, just now",
-                  },
-                }
-              : current,
+        onSend={async ({ channels, reason, signOutAll }) => {
+          const ok = await run(() =>
+            resetAdminCareseekerPassword(id, { channels, reason, signOutAll }),
           );
-          setResetOpen(false);
-          setResetSentOpen(true);
+          if (ok) {
+            setSignedOutAll(signOutAll);
+            setResetOpen(false);
+            setResetSentOpen(true);
+          }
         }}
       />
       <CareseekerResetLinkSentModal
@@ -370,17 +380,10 @@ export function AdminCareseekerProfileView({ id }: { id: string }) {
         name={profile.name}
         onClose={() => setSuspendOpen(false)}
         onSuspend={() => {
-          setProfile((current) =>
-            current
-              ? {
-                  ...current,
-                  status: "suspended",
-                  statusLabel: "Suspended",
-                }
-              : current,
+          // The admin API exposes no careseeker suspend endpoint yet.
+          appToast.error(
+            "Suspending careseeker accounts isn't available from the admin API yet.",
           );
-          setSuspendOpen(false);
-          appToast.message(`${profile.name} suspended.`);
         }}
       />
     </AdminShell>

@@ -66,9 +66,7 @@ export function ConfirmReferenceModal({
   const [reachMethod, setReachMethod] = useState<string>(
     referenceReachOptions[0],
   );
-  const [notes, setNotes] = useState(
-    "Worked with Zainab for 2 years caring for his mother. Says she is reliable, patient and punctual.",
-  );
+  const [notes, setNotes] = useState("");
   const [spokeDirectly, setSpokeDirectly] = useState(true);
 
   if (!reference) return null;
@@ -159,12 +157,9 @@ export function RequestReuploadsModal({
     remind: boolean;
   }) => void;
 }) {
-  const [missing, setMissing] = useState<string[]>([
-    "reference_details",
-    "proof_of_address",
-  ]);
+  const [missing, setMissing] = useState<string[]>([]);
   const [message, setMessage] = useState(
-    `Hi ${firstName}, please confirm your referee phone numbers and upload a clearer proof of address so we can finish your verification.`,
+    `Hi ${firstName}, please upload the missing items so we can finish your verification.`,
   );
   const [remind, setRemind] = useState(true);
 
@@ -267,7 +262,7 @@ export function ApproveCaregiverModal({
   onClose: () => void;
   onApprove: (note: string) => void;
 }) {
-  const [note, setNote] = useState("Referee 2 confirmed by phone on 22 Oct.");
+  const [note, setNote] = useState("");
 
   return (
     <Modal
@@ -344,7 +339,7 @@ export function RejectApplicationModal({
 }) {
   const [reason, setReason] = useState<string>(rejectReasonOptions[0]);
   const [message, setMessage] = useState(
-    `Hi ${firstName}, we couldn't confirm your proof of address. Please upload a recent utility bill or bank statement showing your current address.`,
+    "",
   );
   const [allowReapply, setAllowReapply] = useState(true);
 

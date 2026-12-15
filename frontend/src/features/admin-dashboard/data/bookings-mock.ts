@@ -50,7 +50,7 @@ export type AdminBookingDetail = {
   subtitle: string;
   headerStatusLabel: string;
   headerStatusTone: "warning" | "success" | "danger" | "info";
-  lifecycle: "awaiting_confirmation" | "completed" | "refunded";
+  lifecycle: "awaiting_confirmation" | "completed" | "refunded" | "closed";
   steps: AdminBookingStep[];
   careseeker: {
     name: string;

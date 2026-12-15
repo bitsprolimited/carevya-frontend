@@ -12,13 +12,29 @@ import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
+import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
 import {
-  adminBookingList,
   bookingListStatusStyles,
   bookingPeriodFilters,
   paymentStatusStyles,
+  type AdminBookingListItem,
   type AdminBookingListStatus,
 } from "@/features/admin-dashboard/data/bookings-mock";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import {
+  getAdminBookings,
+  getAdminBookingsSummary,
+} from "@/features/admin-dashboard/services/admin-bookings-service";
+import {
+  fetchAllPages,
+  totalPagesOf,
+} from "@/features/admin-dashboard/services/admin-list-utils";
+import {
+  asArray,
+  asRecord,
+  num,
+} from "@/features/admin-dashboard/services/admin-mappers";
+import { mapBookingRow } from "@/features/admin-dashboard/services/admin-view-mappers";
 import { cn } from "@/lib/utils";
 
 type TabId = "all" | AdminBookingListStatus;
@@ -41,24 +57,52 @@ export function AdminBookingsView() {
   const [pageSize, setPageSize] = useState(10);
   const [jumpPage, setJumpPage] = useState("");
 
-  const counts = useMemo(() => {
-    const byStatus = (status: AdminBookingListStatus) =>
-      adminBookingList.filter((item) => item.status === status).length;
+  const { data, error, loading, reload } = useAdminQuery(async () => {
+    const [rawRows, summary] = await Promise.all([
+      fetchAllPages(async (nextPage, size) => {
+        const result = await getAdminBookings({
+          page: nextPage,
+          pageSize: size,
+        });
+        return {
+          rows: asArray(result.bookings),
+          totalPages: totalPagesOf(result.meta),
+        };
+      }),
+      getAdminBookingsSummary().catch(() => null),
+    ]);
     return {
-      all: adminBookingList.length,
-      pending: byStatus("pending"),
-      confirmed: byStatus("confirmed"),
-      in_progress: byStatus("in_progress"),
-      awaiting_completion: byStatus("awaiting_completion"),
-      completed: byStatus("completed"),
-      cancelled: byStatus("cancelled"),
-      disputed: byStatus("disputed"),
+      bookings: rawRows.map(mapBookingRow),
+      summary: summary ? asRecord(summary.counts ?? summary) : null,
     };
   }, []);
 
+  const bookings: AdminBookingListItem[] = useMemo(
+    () => data?.bookings ?? [],
+    [data],
+  );
+
+  const counts = useMemo(() => {
+    const byStatus = (status: AdminBookingListStatus) =>
+      bookings.filter((item) => item.status === status).length;
+    const summary = data?.summary;
+    const pick = (key: AdminBookingListStatus) =>
+      summary ? num(summary[key], byStatus(key)) : byStatus(key);
+    return {
+      all: summary ? num(summary.all ?? summary.total, bookings.length) : bookings.length,
+      pending: pick("pending"),
+      confirmed: pick("confirmed"),
+      in_progress: pick("in_progress"),
+      awaiting_completion: pick("awaiting_completion"),
+      completed: pick("completed"),
+      cancelled: pick("cancelled"),
+      disputed: pick("disputed"),
+    };
+  }, [bookings, data]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return adminBookingList.filter((item) => {
+    return bookings.filter((item) => {
       if (tab !== "all" && item.status !== tab) return false;
       if (!q) return true;
       return (
@@ -68,7 +112,7 @@ export function AdminBookingsView() {
         item.serviceLabel.toLowerCase().includes(q)
       );
     });
-  }, [tab, query, period]);
+  }, [bookings, tab, query, period]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -163,6 +207,12 @@ export function AdminBookingsView() {
             </label>
           </div>
 
+          {error ? (
+            <div className="border-b border-[#E8EEF5] px-5 py-3">
+              <AdminInlineError message={error} onRetry={reload} />
+            </div>
+          ) : null}
+
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-sm">
               <thead className="bg-[#F8FAFC] text-[0.6875rem] tracking-wide text-navy/45 uppercase">
@@ -246,7 +296,11 @@ export function AdminBookingsView() {
                       colSpan={6}
                       className="px-5 py-12 text-center text-sm text-navy/45"
                     >
-                      No bookings match these filters.
+                      {loading
+                        ? "Loading bookings…"
+                        : error
+                          ? "No bookings to show."
+                          : "No bookings match these filters."}
                     </td>
                   </tr>
                 ) : null}

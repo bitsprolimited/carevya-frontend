@@ -2,7 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   BookingStatusChart,
   BookingValueChart,
@@ -10,16 +10,20 @@ import {
   SignupsChart,
   TopAreasList,
 } from "@/features/admin-dashboard/components/admin-dashboard-charts";
+import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 import {
   adminActivityStatusStyles,
-  adminOverviewKpis,
-  adminRecentActivity,
-  adminVerificationQueue,
   adminVerificationStatusStyles,
   type AdminPeriod,
 } from "@/features/admin-dashboard/data/mock";
+import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
+import {
+  mapDashboardOverview,
+  PERIOD_TO_API,
+} from "@/features/admin-dashboard/services/admin-dashboard-mappers";
+import { getAdminDashboardOverview } from "@/features/admin-dashboard/services/admin-dashboard-service";
 import { cn } from "@/lib/utils";
 
 const PERIOD_OPTIONS: { value: AdminPeriod; label: string }[] = [
@@ -30,6 +34,12 @@ const PERIOD_OPTIONS: { value: AdminPeriod; label: string }[] = [
 
 export function AdminDashboardView() {
   const [period, setPeriod] = useState<AdminPeriod>("this_month");
+  const apiPeriod = PERIOD_TO_API[period];
+  const { data, error, loading, reload } = useAdminQuery(
+    () => getAdminDashboardOverview(apiPeriod),
+    [apiPeriod],
+  );
+  const view = useMemo(() => mapDashboardOverview(data ?? {}), [data]);
 
   return (
     <AdminShell>
@@ -64,8 +74,14 @@ export function AdminDashboardView() {
             </label>
           </div>
 
+          {error ? (
+            <div className="mb-3">
+              <AdminInlineError message={error} onRetry={reload} />
+            </div>
+          ) : null}
+
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {adminOverviewKpis.map((kpi) => (
+            {view.kpis.map((kpi) => (
               <article
                 key={kpi.id}
                 className="rounded-2xl border border-[#E8EEF5] bg-white p-5 shadow-sm"
@@ -92,13 +108,17 @@ export function AdminDashboardView() {
         <section>
           <h2 className="mb-3 text-base font-semibold text-navy">Insights</h2>
           <div className="grid gap-4 xl:grid-cols-2">
-            <BookingValueChart />
-            <BookingStatusChart />
+            <BookingValueChart
+              series={view.bookingValue.series}
+              totalPaidLabel={view.bookingValue.totalPaidLabel}
+              changeLabel={view.bookingValue.changeLabel}
+            />
+            <BookingStatusChart slices={view.bookingStatus} />
           </div>
           <div className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-            <SignupsChart />
-            <CareTypeChart />
-            <TopAreasList />
+            <SignupsChart series={view.signups} />
+            <CareTypeChart shares={view.careTypes} />
+            <TopAreasList areas={view.topAreas} />
           </div>
         </section>
 
@@ -120,7 +140,7 @@ export function AdminDashboardView() {
                   </tr>
                 </thead>
                 <tbody>
-                  {adminRecentActivity.map((item) => {
+                  {view.activity.map((item) => {
                     const status = adminActivityStatusStyles[item.status];
                     return (
                       <tr
@@ -154,6 +174,20 @@ export function AdminDashboardView() {
                       </tr>
                     );
                   })}
+                  {view.activity.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="px-5 py-10 text-center text-sm text-navy/45"
+                      >
+                        {loading
+                          ? "Loading activity…"
+                          : error
+                            ? "No activity to show."
+                            : "No recent activity."}
+                      </td>
+                    </tr>
+                  ) : null}
                 </tbody>
               </table>
             </div>
@@ -165,12 +199,21 @@ export function AdminDashboardView() {
                 Verification queue
               </h2>
               <span className="rounded-full bg-[#EAF2FF] px-2 py-0.5 text-[0.6875rem] font-semibold text-brand-blue">
-                {adminVerificationQueue.length}
+                {view.verificationQueue.length}
               </span>
             </div>
 
             <ul className="mt-4 space-y-3">
-              {adminVerificationQueue.map((item) => {
+              {view.verificationQueue.length === 0 ? (
+                <li className="text-sm text-navy/45">
+                  {loading
+                    ? "Loading queue…"
+                    : error
+                      ? "No queue to show."
+                      : "Nothing waiting for review."}
+                </li>
+              ) : null}
+              {view.verificationQueue.map((item) => {
                 const status = adminVerificationStatusStyles[item.status];
                 return (
                   <li
