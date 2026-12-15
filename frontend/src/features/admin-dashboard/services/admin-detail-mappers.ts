@@ -270,16 +270,130 @@ function documentKind(text: string): VerificationDocument["kind"] {
   return "training";
 }
 
+/** OpenAPI documentId values for GET /admin/verifications/{id}/documents/{documentId}. */
+const DOCUMENT_API_IDS = new Set([
+  "nin_id_front",
+  "nin_id_back",
+  "id_selfie",
+  "proof_of_address",
+]);
+
+const DOCUMENT_ID_ALIASES: Record<string, string> = {
+  nin_id_front: "nin_id_front",
+  ninidfront: "nin_id_front",
+  ninidfronturl: "nin_id_front",
+  nin_front: "nin_id_front",
+  nin_id_back: "nin_id_back",
+  ninidback: "nin_id_back",
+  ninidbackurl: "nin_id_back",
+  nin_back: "nin_id_back",
+  id_selfie: "id_selfie",
+  idselfie: "id_selfie",
+  idselfieurl: "id_selfie",
+  selfie: "id_selfie",
+  proof_of_address: "proof_of_address",
+  proofofaddress: "proof_of_address",
+  proofofaddressurl: "proof_of_address",
+  address_proof: "proof_of_address",
+};
+
+const DOCUMENT_TITLE_BY_ID: Record<string, string> = {
+  nin_id_front: "NIN ID (front)",
+  nin_id_back: "NIN ID (back)",
+  id_selfie: "ID selfie",
+  proof_of_address: "Proof of address",
+};
+
+function normalizeDocumentKey(key: string): string {
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .replace(/_url$/, "")
+    .replace(/[^a-z0-9_]/g, "");
+}
+
+function resolveDocumentApiId(
+  typeKey: string,
+  trainingIndex?: number,
+): string | null {
+  const trimmed = typeKey.trim();
+  if (DOCUMENT_API_IDS.has(trimmed)) return trimmed;
+  if (/^training:\d+$/.test(trimmed)) return trimmed;
+
+  const normalized = normalizeDocumentKey(trimmed);
+  if (DOCUMENT_ID_ALIASES[normalized]) return DOCUMENT_ID_ALIASES[normalized];
+  if (/training/.test(normalized) && trainingIndex !== undefined) {
+    return `training:${trainingIndex}`;
+  }
+  return null;
+}
+
 function documentEntries(value: unknown): LooseRecord[] {
-  if (Array.isArray(value)) return asArray(value);
+  if (Array.isArray(value)) {
+    return asArray(value).map((item, index) => {
+      const typeKey = pickText(item, [
+        "documentId",
+        "type",
+        "kind",
+        "documentType",
+        "category",
+        "key",
+      ]);
+      const apiId =
+        resolveDocumentApiId(typeKey, index) ||
+        (DOCUMENT_API_IDS.has(rowId(item)) ? rowId(item) : null) ||
+        (/training/.test(typeKey.toLowerCase()) ? `training:${index}` : "");
+      return apiId ? { ...item, documentId: apiId } : item;
+    });
+  }
   if (!isRecord(value)) return [];
-  if (Array.isArray(value.documents)) return asArray(value.documents);
+  if (Array.isArray(value.documents)) return documentEntries(value.documents);
+
   const out: LooseRecord[] = [];
   for (const [key, entry] of Object.entries(value)) {
+    if (key === "documents" || key === "reviews" || key === "checklist") continue;
+
     if (Array.isArray(entry)) {
-      for (const item of asArray(entry)) out.push({ type: key, ...item });
-    } else if (isRecord(entry)) {
-      out.push({ type: key, ...entry });
+      entry.forEach((item, index) => {
+        const apiId =
+          resolveDocumentApiId(key, index) ||
+          resolveDocumentApiId(
+            pickText(asRecord(item), ["documentId", "type", "kind"]),
+            index,
+          ) ||
+          `training:${index}`;
+        if (typeof item === "string") {
+          out.push({ type: key, documentId: apiId, url: item });
+          return;
+        }
+        out.push({
+          ...(isRecord(item) ? item : {}),
+          type: key,
+          documentId: apiId,
+        });
+      });
+      continue;
+    }
+
+    if (typeof entry === "string") {
+      const apiId = resolveDocumentApiId(key);
+      if (!apiId) continue;
+      out.push({ type: key, documentId: apiId, url: entry });
+      continue;
+    }
+
+    if (isRecord(entry)) {
+      const apiId =
+        resolveDocumentApiId(key) ||
+        resolveDocumentApiId(
+          pickText(entry, ["documentId", "type", "kind", "key"]),
+        );
+      if (!apiId && !pickText(entry, ["url", "fileUrl", "href"])) continue;
+      out.push({
+        ...entry,
+        type: key,
+        ...(apiId ? { documentId: apiId } : {}),
+      });
     }
   }
   return out;
@@ -296,8 +410,29 @@ function mapVerificationDocument(
   doc: LooseRecord,
   index: number,
 ): VerificationDocument {
-  const typeKey = pickText(doc, ["type", "kind", "documentType", "category"]);
+  const typeKey = pickText(doc, [
+    "documentId",
+    "type",
+    "kind",
+    "documentType",
+    "category",
+    "key",
+  ]);
+  const trainingMatch = /^training:(\d+)$/.exec(typeKey);
+  const apiId =
+    resolveDocumentApiId(
+      typeKey,
+      trainingMatch ? Number(trainingMatch[1]) : undefined,
+    ) ||
+    resolveDocumentApiId(rowId(doc)) ||
+    (trainingMatch ? typeKey : "") ||
+    typeKey ||
+    `doc-${index}`;
   const title =
+    DOCUMENT_TITLE_BY_ID[apiId] ||
+    (trainingMatch
+      ? `Training document ${Number(trainingMatch[1]) + 1}`
+      : "") ||
     pickText(doc, ["title", "label", "typeLabel"]) ||
     (typeKey ? humanize(typeKey) : "") ||
     pickText(doc, ["name", "fileName"]) ||
@@ -315,13 +450,13 @@ function mapVerificationDocument(
   const checklistRaw = arrayOrEntries(doc.checklist);
   const uploaded = firstDefined(doc.uploadedAt, doc.createdAt, doc.submittedAt);
   return {
-    id: rowId(doc) || typeKey || `doc-${index}`,
+    id: apiId,
     title,
     fileName,
     sizeLabel: sizeLabelOf(doc) || "—",
     uploadedLabel: uploaded ? `uploaded ${dateOnly(uploaded)}` : "",
     status: verified ? "verified" : "needs_review",
-    kind: documentKind(`${typeKey} ${title} ${fileName}`),
+    kind: documentKind(`${apiId} ${typeKey} ${title} ${fileName}`),
     previewTitle: title.toUpperCase(),
     previewLines: previewLines.length ? previewLines : [fileName],
     comparison: comparisonRaw.map((row) => ({

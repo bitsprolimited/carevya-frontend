@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
+import { isCacheFresh } from "@/lib/page-cache";
 
 type QueryState<T> = {
   data: T | null;
@@ -10,27 +12,72 @@ type QueryState<T> = {
   reload: () => void;
 };
 
+type CacheEntry = {
+  at: number;
+  data: unknown;
+};
+
+/** Module cache so leaving an admin page and returning within 60s reuses data. */
+const adminQueryCache = new Map<string, CacheEntry>();
+
+function buildCacheKey(pathname: string, deps: unknown[]) {
+  return `${pathname}::${JSON.stringify(deps)}`;
+}
+
 export function useAdminQuery<T>(
   loader: () => Promise<T>,
   deps: unknown[] = [],
 ): QueryState<T> {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [tick, setTick] = useState(0);
+  const pathname = usePathname() || "";
+  const key = buildCacheKey(pathname, deps);
+  const cached = adminQueryCache.get(key);
 
-  const reload = useCallback(() => setTick((value) => value + 1), []);
+  const [data, setData] = useState<T | null>(
+    () => (cached?.data as T | undefined) ?? null,
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(
+    () => !(cached && isCacheFresh(cached.at)),
+  );
+  const [tick, setTick] = useState(0);
+  const loaderRef = useRef(loader);
+  const forceRef = useRef(false);
+
+  loaderRef.current = loader;
+
+  const reload = useCallback(() => {
+    forceRef.current = true;
+    setTick((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const force = forceRef.current;
+    forceRef.current = false;
+
+    const entry = adminQueryCache.get(key);
+    if (!force && entry && isCacheFresh(entry.at)) {
+      setData(entry.data as T);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
+    if (entry) {
+      setData(entry.data as T);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
-    void loader()
+
+    void loaderRef
+      .current()
       .then((result) => {
-        if (!cancelled) {
-          setData(result);
-          setLoading(false);
-        }
+        if (cancelled) return;
+        adminQueryCache.set(key, { at: Date.now(), data: result });
+        setData(result);
+        setLoading(false);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -43,11 +90,12 @@ export function useAdminQuery<T>(
         setError(message);
         setLoading(false);
       });
+
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick, ...deps]);
+  }, [tick, key, ...deps]);
 
   return { data, error, loading, reload };
 }

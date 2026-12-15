@@ -512,6 +512,7 @@ export function AdminVerificationDetailView({ id }: { id: string }) {
       <ReviewDocumentModal
         key={reviewDocId ?? "closed"}
         open={Boolean(reviewDocId)}
+        verificationId={id}
         documents={detail.documents}
         initialDocumentId={reviewDocId}
         onClose={() => setReviewDocId(null)}
