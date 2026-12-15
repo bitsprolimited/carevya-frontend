@@ -45,6 +45,8 @@ export function BookingValueChart({
   totalPaidLabel: string;
   changeLabel: string;
 }) {
+  const totalsOnly = series.length === 1;
+  const totals = totalsOnly ? series[0] : null;
   const max = Math.max(1, ...series.map((point) => point.value));
   const width = 320;
   const height = 140;
@@ -62,6 +64,12 @@ export function BookingValueChart({
     .join(" ");
   const area = `${line} L ${points[points.length - 1]?.x ?? 0} ${height} L ${points[0]?.x ?? 0} ${height} Z`;
   const highlight = points[points.length - 1];
+  const axisLabels =
+    series.length > 8
+      ? [series[0], series[Math.floor(series.length / 2)], series[series.length - 1]].filter(
+          Boolean,
+        )
+      : series;
 
   return (
     <Card title="Booking value" className="min-h-[17rem]">
@@ -80,62 +88,80 @@ export function BookingValueChart({
       </div>
 
       {series.length === 0 ? <EmptyChart /> : null}
-      <div className={cn("relative mt-4", series.length === 0 && "hidden")}>
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          className="h-36 w-full"
-          role="img"
-          aria-label="Booking value over recent months"
-        >
-          <defs>
-            <linearGradient id="admin-booking-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#3B82F6" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#3B82F6" stopOpacity="0.02" />
-            </linearGradient>
-          </defs>
-          <path d={area} fill="url(#admin-booking-fill)" />
-          <path
-            d={line}
-            fill="none"
-            stroke="#3B82F6"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {highlight ? (
-            <>
-              <circle
-                cx={highlight.x}
-                cy={highlight.y}
-                r="4.5"
-                fill="#3B82F6"
-                stroke="white"
-                strokeWidth="2"
-              />
-              <foreignObject
-                x={Math.min(highlight.x - 58, width - 120)}
-                y={Math.max(highlight.y - 58, 0)}
-                width="116"
-                height="52"
-              >
-                <div className="rounded-lg border border-[#E8EEF5] bg-white px-2.5 py-1.5 text-[0.625rem] shadow-sm">
-                  <p className="font-semibold text-navy">
-                    ₦{highlight.value.toLocaleString("en-NG")}
-                  </p>
-                  <p className="text-navy/50">
-                    {highlight.bookings} bookings · {highlight.month}
-                  </p>
-                </div>
-              </foreignObject>
-            </>
-          ) : null}
-        </svg>
-        <div className="mt-1 flex justify-between px-1 text-[0.625rem] text-navy/40">
-          {series.map((point) => (
-            <span key={point.month}>{point.month}</span>
-          ))}
+
+      {totals ? (
+        <div className="mt-6 space-y-3">
+          <p className="text-3xl font-bold tracking-tight text-brand-blue">
+            {totals.bookings}
+          </p>
+          <p className="text-sm text-navy/55">
+            bookings · {totals.month}
+          </p>
+          <div className="h-2 overflow-hidden rounded-full bg-[#EEF2F7]">
+            <div
+              className="h-full rounded-full bg-brand-blue"
+              style={{ width: totals.value > 0 || totals.bookings > 0 ? "100%" : "0%" }}
+            />
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className={cn("relative mt-4", series.length === 0 && "hidden")}>
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className="h-36 w-full"
+            role="img"
+            aria-label="Booking value over recent months"
+          >
+            <defs>
+              <linearGradient id="admin-booking-fill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#3B82F6" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#3B82F6" stopOpacity="0.02" />
+              </linearGradient>
+            </defs>
+            <path d={area} fill="url(#admin-booking-fill)" />
+            <path
+              d={line}
+              fill="none"
+              stroke="#3B82F6"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {highlight ? (
+              <>
+                <circle
+                  cx={highlight.x}
+                  cy={highlight.y}
+                  r="4.5"
+                  fill="#3B82F6"
+                  stroke="white"
+                  strokeWidth="2"
+                />
+                <foreignObject
+                  x={Math.min(highlight.x - 58, width - 120)}
+                  y={Math.max(highlight.y - 58, 0)}
+                  width="116"
+                  height="52"
+                >
+                  <div className="rounded-lg border border-[#E8EEF5] bg-white px-2.5 py-1.5 text-[0.625rem] shadow-sm">
+                    <p className="font-semibold text-navy">
+                      ₦{Math.round(highlight.value).toLocaleString("en-NG")}
+                    </p>
+                    <p className="text-navy/50">
+                      {highlight.bookings} bookings · {highlight.month}
+                    </p>
+                  </div>
+                </foreignObject>
+              </>
+            ) : null}
+          </svg>
+          <div className="mt-1 flex justify-between px-1 text-[0.625rem] text-navy/40">
+            {axisLabels.map((point) => (
+              <span key={point!.month}>{point!.month}</span>
+            ))}
+          </div>
+        </div>
+      )}
     </Card>
   );
 }
