@@ -45,6 +45,8 @@ export function BookingValueChart({
   totalPaidLabel: string;
   changeLabel: string;
 }) {
+  const totalsOnly = series.length === 1;
+  const totals = totalsOnly ? series[0] : null;
   const max = Math.max(1, ...series.map((point) => point.value));
   const width = 320;
   const height = 140;
@@ -62,6 +64,12 @@ export function BookingValueChart({
     .join(" ");
   const area = `${line} L ${points[points.length - 1]?.x ?? 0} ${height} L ${points[0]?.x ?? 0} ${height} Z`;
   const highlight = points[points.length - 1];
+  const axisLabels =
+    series.length > 8
+      ? [series[0], series[Math.floor(series.length / 2)], series[series.length - 1]].filter(
+          Boolean,
+        )
+      : series;
 
   return (
     <Card title="Booking value" className="min-h-[17rem]">
@@ -80,62 +88,80 @@ export function BookingValueChart({
       </div>
 
       {series.length === 0 ? <EmptyChart /> : null}
-      <div className={cn("relative mt-4", series.length === 0 && "hidden")}>
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          className="h-36 w-full"
-          role="img"
-          aria-label="Booking value over recent months"
-        >
-          <defs>
-            <linearGradient id="admin-booking-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#3B82F6" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#3B82F6" stopOpacity="0.02" />
-            </linearGradient>
-          </defs>
-          <path d={area} fill="url(#admin-booking-fill)" />
-          <path
-            d={line}
-            fill="none"
-            stroke="#3B82F6"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {highlight ? (
-            <>
-              <circle
-                cx={highlight.x}
-                cy={highlight.y}
-                r="4.5"
-                fill="#3B82F6"
-                stroke="white"
-                strokeWidth="2"
-              />
-              <foreignObject
-                x={Math.min(highlight.x - 58, width - 120)}
-                y={Math.max(highlight.y - 58, 0)}
-                width="116"
-                height="52"
-              >
-                <div className="rounded-lg border border-[#E8EEF5] bg-white px-2.5 py-1.5 text-[0.625rem] shadow-sm">
-                  <p className="font-semibold text-navy">
-                    ₦{highlight.value.toLocaleString("en-NG")}
-                  </p>
-                  <p className="text-navy/50">
-                    {highlight.bookings} bookings · {highlight.month}
-                  </p>
-                </div>
-              </foreignObject>
-            </>
-          ) : null}
-        </svg>
-        <div className="mt-1 flex justify-between px-1 text-[0.625rem] text-navy/40">
-          {series.map((point) => (
-            <span key={point.month}>{point.month}</span>
-          ))}
+
+      {totals ? (
+        <div className="mt-6 space-y-3">
+          <p className="text-3xl font-bold tracking-tight text-brand-blue">
+            {totals.bookings}
+          </p>
+          <p className="text-sm text-navy/55">
+            bookings · {totals.month}
+          </p>
+          <div className="h-2 overflow-hidden rounded-full bg-[#EEF2F7]">
+            <div
+              className="h-full rounded-full bg-brand-blue"
+              style={{ width: totals.value > 0 || totals.bookings > 0 ? "100%" : "0%" }}
+            />
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className={cn("relative mt-4", series.length === 0 && "hidden")}>
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            className="h-36 w-full"
+            role="img"
+            aria-label="Booking value over recent months"
+          >
+            <defs>
+              <linearGradient id="admin-booking-fill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#3B82F6" stopOpacity="0.28" />
+                <stop offset="100%" stopColor="#3B82F6" stopOpacity="0.02" />
+              </linearGradient>
+            </defs>
+            <path d={area} fill="url(#admin-booking-fill)" />
+            <path
+              d={line}
+              fill="none"
+              stroke="#3B82F6"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {highlight ? (
+              <>
+                <circle
+                  cx={highlight.x}
+                  cy={highlight.y}
+                  r="4.5"
+                  fill="#3B82F6"
+                  stroke="white"
+                  strokeWidth="2"
+                />
+                <foreignObject
+                  x={Math.min(highlight.x - 58, width - 120)}
+                  y={Math.max(highlight.y - 58, 0)}
+                  width="116"
+                  height="52"
+                >
+                  <div className="rounded-lg border border-[#E8EEF5] bg-white px-2.5 py-1.5 text-[0.625rem] shadow-sm">
+                    <p className="font-semibold text-navy">
+                      ₦{Math.round(highlight.value).toLocaleString("en-NG")}
+                    </p>
+                    <p className="text-navy/50">
+                      {highlight.bookings} bookings · {highlight.month}
+                    </p>
+                  </div>
+                </foreignObject>
+              </>
+            ) : null}
+          </svg>
+          <div className="mt-1 flex justify-between px-1 text-[0.625rem] text-navy/40">
+            {axisLabels.map((point) => (
+              <span key={point!.month}>{point!.month}</span>
+            ))}
+          </div>
+        </div>
+      )}
     </Card>
   );
 }
@@ -222,6 +248,8 @@ export function SignupsChart({ series }: { series: AdminSignupMonth[] }) {
       item.caregivers,
     ]),
   );
+  const totalsOnly = adminSignupSeries.length === 1;
+  const totals = totalsOnly ? adminSignupSeries[0] : null;
 
   return (
     <Card title="New sign-ups" className="min-h-[17rem]">
@@ -237,32 +265,71 @@ export function SignupsChart({ series }: { series: AdminSignupMonth[] }) {
       </div>
 
       {adminSignupSeries.length === 0 ? <EmptyChart /> : null}
-      <div className="mt-5 flex h-36 items-end justify-between gap-3">
-        {adminSignupSeries.map((item, index) => (
-          <div
-            key={`${item.month}-${index}`}
-            className="flex min-w-0 flex-1 flex-col items-center gap-2"
-          >
-            <div className="flex h-28 w-full items-end justify-center gap-1">
-              <div
-                className="w-3 rounded-t-md bg-brand-blue sm:w-3.5"
-                style={{
-                  height: `${(item.careseekers / max) * 100}%`,
-                }}
-                title={`${item.careseekers} careseekers`}
-              />
-              <div
-                className="w-3 rounded-t-md bg-emerald-500 sm:w-3.5"
-                style={{
-                  height: `${(item.caregivers / max) * 100}%`,
-                }}
-                title={`${item.caregivers} caregivers`}
-              />
+
+      {totals ? (
+        <div className="mt-6 space-y-5">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <p className="text-3xl font-bold tracking-tight text-brand-blue">
+                {totals.careseekers}
+              </p>
+              <p className="mt-1 text-sm text-navy/55">Careseekers</p>
             </div>
-            <span className="text-[0.625rem] text-navy/45">{item.month}</span>
+            <div>
+              <p className="text-3xl font-bold tracking-tight text-emerald-600">
+                {totals.caregivers}
+              </p>
+              <p className="mt-1 text-sm text-navy/55">Caregivers</p>
+            </div>
           </div>
-        ))}
-      </div>
+          <div className="flex h-16 items-end gap-3">
+            <div
+              className="flex-1 rounded-t-md bg-brand-blue"
+              style={{
+                height: `${(totals.careseekers / max) * 100}%`,
+                minHeight: totals.careseekers > 0 ? "0.5rem" : undefined,
+              }}
+              title={`${totals.careseekers} careseekers`}
+            />
+            <div
+              className="flex-1 rounded-t-md bg-emerald-500"
+              style={{
+                height: `${(totals.caregivers / max) * 100}%`,
+                minHeight: totals.caregivers > 0 ? "0.5rem" : undefined,
+              }}
+              title={`${totals.caregivers} caregivers`}
+            />
+          </div>
+          <p className="text-xs text-navy/45">Totals for {totals.month}</p>
+        </div>
+      ) : (
+        <div className="mt-5 flex h-36 items-end justify-between gap-3">
+          {adminSignupSeries.map((item, index) => (
+            <div
+              key={`${item.month}-${index}`}
+              className="flex min-w-0 flex-1 flex-col items-center gap-2"
+            >
+              <div className="flex h-28 w-full items-end justify-center gap-1">
+                <div
+                  className="w-3 rounded-t-md bg-brand-blue sm:w-3.5"
+                  style={{
+                    height: `${(item.careseekers / max) * 100}%`,
+                  }}
+                  title={`${item.careseekers} careseekers`}
+                />
+                <div
+                  className="w-3 rounded-t-md bg-emerald-500 sm:w-3.5"
+                  style={{
+                    height: `${(item.caregivers / max) * 100}%`,
+                  }}
+                  title={`${item.caregivers} caregivers`}
+                />
+              </div>
+              <span className="text-[0.625rem] text-navy/45">{item.month}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </Card>
   );
 }
