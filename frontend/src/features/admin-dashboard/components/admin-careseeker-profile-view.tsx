@@ -127,10 +127,10 @@ export function AdminCareseekerProfileView({ id }: { id: string }) {
           </nav>
         </div>
 
-        <section className="rounded-2xl border border-[#E8EEF5] bg-white p-4 shadow-sm sm:p-5">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex min-w-0 items-center gap-3 sm:gap-4">
-              <span className="relative inline-flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#EAF2FF] text-base font-bold text-brand-blue sm:size-16">
+        <section className="rounded-2xl border border-[#E8EEF5] bg-white px-4 py-4 shadow-sm sm:px-5 sm:py-[1.125rem]">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-6">
+            <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
+              <span className="relative inline-flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#EAF2FF] text-base font-bold text-brand-blue sm:size-[3.75rem]">
                 {profile.avatarUrl ? (
                   <Image
                     src={profile.avatarUrl}
@@ -138,13 +138,13 @@ export function AdminCareseekerProfileView({ id }: { id: string }) {
                     fill
                     unoptimized
                     className="object-cover"
-                    sizes="64px"
+                    sizes="60px"
                   />
                 ) : (
                   profile.initials
                 )}
               </span>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-xl font-bold tracking-tight text-navy sm:text-[1.375rem]">
                     {profile.name}
@@ -160,25 +160,28 @@ export function AdminCareseekerProfileView({ id }: { id: string }) {
                     dot={status.dot}
                   />
                 </div>
-                <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-navy/55">
-                  <span className="inline-flex items-center gap-1.5">
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-navy/55">
+                  <span className="inline-flex max-w-full items-center gap-1.5">
                     <MapPin className="size-3.5 shrink-0" aria-hidden />
-                    <span className="min-w-0 break-words">{profile.area}</span>
+                    <span className="truncate">{profile.area}</span>
                   </span>
-                  <span className="min-w-0 break-words">{profile.email}</span>
-                  <span className="min-w-0 break-words">{profile.phone}</span>
+                  <span className="max-w-full truncate">{profile.email}</span>
+                  <span className="shrink-0 whitespace-nowrap">{profile.phone}</span>
                 </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-              <Button variant="secondary" className="rounded-full">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 md:flex-nowrap md:justify-end">
+              <Button
+                variant="secondary"
+                className="h-10 shrink-0 rounded-full px-4"
+              >
                 Message
               </Button>
               <Button
                 variant="secondary"
                 onClick={() => setResetOpen(true)}
-                className="rounded-full"
+                className="h-10 shrink-0 rounded-full px-4"
               >
                 Reset password
               </Button>
@@ -186,7 +189,7 @@ export function AdminCareseekerProfileView({ id }: { id: string }) {
                 variant="secondary"
                 onClick={() => setSuspendOpen(true)}
                 disabled={profile.status === "suspended"}
-                className="rounded-full border-transparent bg-danger/10 text-danger hover:bg-danger/15"
+                className="h-10 shrink-0 rounded-full border-transparent bg-danger/10 px-4 text-danger hover:bg-danger/15"
               >
                 Suspend account
               </Button>
