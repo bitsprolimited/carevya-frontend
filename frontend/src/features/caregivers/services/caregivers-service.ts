@@ -83,11 +83,39 @@ function normalizeCaregiversQuery(
   };
 }
 
+function normalizeCaregiversListResult(
+  data: CaregiversListResult | Record<string, unknown> | null | undefined,
+): CaregiversListResult {
+  const record = (data ?? {}) as Record<string, unknown>;
+  const results = Array.isArray(record.results)
+    ? (record.results as CaregiverCard[])
+    : Array.isArray(record.caregivers)
+      ? (record.caregivers as CaregiverCard[])
+      : Array.isArray(record.items)
+        ? (record.items as CaregiverCard[])
+        : [];
+  return {
+    ...(record as CaregiversListResult),
+    results,
+    total:
+      typeof record.total === "number"
+        ? record.total
+        : (record.meta as { total?: number } | undefined)?.total ?? results.length,
+    counts: (record.counts as CaregiversListResult["counts"]) ?? {
+      all: results.length,
+    },
+  };
+}
+
 /** GET /caregivers */
-export function listCaregivers(query?: ListCaregiversQueryDto) {
-  return backendFetch<CaregiversListResult>("/caregivers", {
-    query: normalizeCaregiversQuery(query),
-  });
+export async function listCaregivers(query?: ListCaregiversQueryDto) {
+  const data = await backendFetch<CaregiversListResult | Record<string, unknown>>(
+    "/caregivers",
+    {
+      query: normalizeCaregiversQuery(query),
+    },
+  );
+  return normalizeCaregiversListResult(data);
 }
 
 /** GET /caregivers/options */

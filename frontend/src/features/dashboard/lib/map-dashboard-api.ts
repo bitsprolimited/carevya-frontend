@@ -88,31 +88,51 @@ export function mapRecommendedCaregivers(
   data: DashboardRecommendedData,
   recipientId: string,
 ): Caregiver[] {
-  const list = data.recommendations ?? [];
+  const record = data as DashboardRecommendedData & Record<string, unknown>;
+  const list = (record.recommendations ??
+    record.caregivers ??
+    record.results ??
+    record.items ??
+    []) as Array<Record<string, unknown>>;
   return list
     .map((rec, index): Caregiver | null => {
-      const id = str(rec.id ?? rec.caregiverId, `rec-${index}`);
+      const id = str(rec.id ?? rec.caregiverId, "");
+      if (!id) return null;
       const name = str(rec.name ?? rec.fullName, "Caregiver");
-      const category = (str(rec.category, "non_clinical") ||
-        "non_clinical") as Caregiver["category"];
+      const categoryKey = str(
+        rec.category ?? rec.careType ?? rec.careTypeCategory,
+        "non_clinical",
+      );
+      const category = (
+        categoryKey === "clinical" || categoryKey === "personal_specialized"
+          ? categoryKey
+          : "non_clinical"
+      ) as Caregiver["category"];
+      const fromKobo = Number(rec.fromPrice ?? rec.priceAmount ?? 0);
       return {
         id,
         name,
         verified: Boolean(rec.verified ?? true),
         category,
         categoryLabel: str(
-          rec.categoryLabel,
+          rec.categoryLabel ?? rec.careTypeLabel,
           category === "clinical"
             ? "Clinical care"
             : category === "personal_specialized"
               ? "Personal & specialized care"
               : "Non-clinical care",
         ),
-        rating: Number(rec.rating) || 4.5,
+        rating: Number(rec.rating ?? rec.ratingAvg) || 4.5,
         area: str(rec.area ?? rec.lga, ""),
         city: str(rec.city ?? rec.state, "Lagos"),
-        priceLabel: str(rec.priceLabel, "From ₦15,000/day"),
-        priceAmount: Number(rec.priceAmount) || 15000,
+        priceLabel: str(
+          rec.priceLabel,
+          fromKobo > 0
+            ? `From ₦${Math.round(fromKobo / 100).toLocaleString("en-NG")}/day`
+            : "From ₦15,000/day",
+        ),
+        priceAmount:
+          fromKobo > 1000 ? Math.round(fromKobo / 100) : fromKobo || 15000,
         arrangement: rec.arrangement as Caregiver["arrangement"],
         gender: (str(rec.gender, "female") === "male" ? "male" : "female") as
           | "female"
@@ -122,7 +142,7 @@ export function mapRecommendedCaregivers(
           : ["English"],
         imageUrl: str(rec.imageUrl ?? rec.photoUrl, assets.defaultAvatar),
         saved: Boolean(rec.saved),
-        recipientIds: [recipientId],
+        recipientIds: recipientId ? [recipientId] : [],
       };
     })
     .filter((item): item is Caregiver => item !== null);
