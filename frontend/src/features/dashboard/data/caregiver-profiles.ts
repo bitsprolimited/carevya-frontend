@@ -33,7 +33,11 @@ export async function fetchCaregiverProfile(
   const request = (async () => {
     try {
       const result = await getCaregiver(id);
-      const mapped = mapCaregiverDetailToProfile(result.caregiver ?? {});
+      const raw = {
+        ...(result.caregiver ?? {}),
+        id: (result.caregiver?.id as string | undefined) ?? id,
+      };
+      const mapped = mapCaregiverDetailToProfile(raw);
       if (mapped) profileCache.set(id, mapped);
       return mapped;
     } catch {

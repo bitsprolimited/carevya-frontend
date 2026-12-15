@@ -135,6 +135,137 @@ function emptyAvailability(): CaregiverProfile["availability"] {
   );
 }
 
+function mapAvailability(
+  raw: unknown,
+): CaregiverProfile["availability"] {
+  const availability = emptyAvailability();
+  if (!raw || typeof raw !== "object") return availability;
+  const record = raw as Record<string, unknown>;
+  for (const day of WEEKDAYS) {
+    const dayValue = record[day] ?? record[day.slice(0, 3)];
+    if (!dayValue) continue;
+    if (Array.isArray(dayValue)) {
+      for (const slot of dayValue) {
+        const key = String(slot).toLowerCase() as AvailabilitySlot;
+        if (SLOTS.includes(key)) {
+          availability[day][key] = true;
+        }
+      }
+      continue;
+    }
+    if (typeof dayValue === "object") {
+      const slots = dayValue as Record<string, unknown>;
+      for (const slot of SLOTS) {
+        if (slots[slot] === true || slots[slot] === "available") {
+          availability[day][slot] = true;
+        }
+      }
+    }
+  }
+  return availability;
+}
+
+function mapVerificationItems(
+  raw: unknown,
+  verified: boolean,
+): CaregiverProfile["verification"] {
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item, index) => {
+        const row = (item ?? {}) as Record<string, unknown>;
+        const label = str(row.label ?? row.name ?? row.type, "");
+        if (!label) return null;
+        return {
+          id: str(row.id ?? row.key, `verify-${index}`),
+          label,
+          status: str(row.status ?? row.state, verified ? "Verified" : "Pending"),
+        };
+      })
+      .filter((item): item is CaregiverProfile["verification"][number] =>
+        Boolean(item),
+      );
+  }
+  if (raw && typeof raw === "object") {
+    return Object.entries(raw as Record<string, unknown>)
+      .map(([key, value], index) => {
+        if (value === false || value === null || value === "failed") return null;
+        const label = key
+          .replace(/[_-]+/g, " ")
+          .replace(/\b\w/g, (letter) => letter.toUpperCase());
+        const status =
+          typeof value === "string"
+            ? value
+            : value === true
+              ? "Verified"
+              : str((value as Record<string, unknown>).status, "Verified");
+        return { id: key || `verify-${index}`, label, status };
+      })
+      .filter((item): item is CaregiverProfile["verification"][number] =>
+        Boolean(item),
+      );
+  }
+  return verified
+    ? [{ id: "id", label: "ID verified", status: "Verified" }]
+    : [];
+}
+
+function mapExperience(
+  raw: unknown,
+): CaregiverProfile["experience"] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item, index) => {
+      const row = (item ?? {}) as Record<string, unknown>;
+      const title = str(row.title ?? row.name ?? row.label, "");
+      if (!title) return null;
+      return {
+        id: str(row.id, `exp-${index}`),
+        title,
+        detail: str(row.detail ?? row.description ?? row.issuer, ""),
+        badge: (str(row.badge, "Checked by CareVYA").includes("Reference")
+          ? "Reference checked"
+          : "Checked by CareVYA") as CaregiverProfile["experience"][number]["badge"],
+      };
+    })
+    .filter((item): item is CaregiverProfile["experience"][number] =>
+      Boolean(item),
+    );
+}
+
+function mapPriceBreakdown(
+  raw: Record<string, unknown>,
+  fromKobo: number,
+): CaregiverProfile["priceBreakdown"] {
+  const rates =
+    (raw.rates as Record<string, unknown> | undefined) ??
+    (raw.pricing as Record<string, unknown> | undefined) ??
+    raw;
+  const entries: Array<[string, unknown]> = [
+    ["Day shift", rates.dayShift ?? rates.day ?? rates.fullDay],
+    ["Night shift", rates.nightShift ?? rates.night],
+    ["Live-in (monthly)", rates.monthlyLiveIn ?? rates.liveIn ?? rates.month],
+    ["Weekly", rates.weekly ?? rates.week],
+  ];
+  const breakdown = entries
+    .map(([label, value]) => {
+      const amount = num(value);
+      if (amount === undefined || amount <= 0) return null;
+      // Caregiver rates are stored in kobo on the API.
+      return {
+        label,
+        amountLabel: formatNairaFromKobo(amount),
+      };
+    })
+    .filter((item): item is CaregiverProfile["priceBreakdown"][number] =>
+      Boolean(item),
+    );
+  if (breakdown.length) return breakdown;
+  if (fromKobo > 0) {
+    return [{ label: "From", amountLabel: formatNairaFromKobo(fromKobo) }];
+  }
+  return [];
+}
+
 export function mapCaregiverDetailToProfile(
   raw: Record<string, unknown>,
 ): CaregiverProfile | null {
@@ -142,16 +273,27 @@ export function mapCaregiverDetailToProfile(
   if (!id) return null;
 
   const name = str(raw.name ?? raw.fullName, "Caregiver");
-  const categoryKey = str(
-    raw.careType ?? raw.category,
+  const categoryRaw = str(
+    raw.careType ?? raw.category ?? raw.careTypeCategory,
     "non_clinical",
+  );
+  const categoryKey = (
+    categoryRaw === "clinical" || categoryRaw === "personal_specialized"
+      ? categoryRaw
+      : "non_clinical"
   ) as Caregiver["category"];
   const categoryLabel =
     CATEGORY_LABELS[categoryKey] ??
-    str(raw.categoryLabel, "Non-clinical care");
+    str(raw.categoryLabel ?? raw.careTypeLabel, "Non-clinical care");
 
+  const rates =
+    (raw.rates as Record<string, unknown> | undefined) ??
+    (raw.pricing as Record<string, unknown> | undefined) ??
+    {};
   const fromKobo =
     num(raw.fromPrice) ??
+    num(rates.dayShift) ??
+    num(rates.day) ??
     num(raw.dayShift) ??
     num(raw.monthlyLiveIn) ??
     num(raw.from_price) ??
@@ -160,32 +302,53 @@ export function mapCaregiverDetailToProfile(
 
   const arrangementsRaw = Array.isArray(raw.arrangements)
     ? (raw.arrangements as string[])
-    : [];
+    : Array.isArray(raw.arrangementOptions)
+      ? (raw.arrangementOptions as string[])
+      : [];
   const arrangements = arrangementsRaw.map(
     (key) => ARRANGEMENT_LABELS[key] ?? key,
   );
 
   const services = Array.isArray(raw.services)
-    ? (raw.services as string[])
+    ? (raw.services as string[]).map(String)
     : Array.isArray(raw.specializations)
-      ? (raw.specializations as string[])
+      ? (raw.specializations as string[]).map(String)
       : [categoryLabel];
 
   const languages = Array.isArray(raw.languages)
-    ? (raw.languages as string[])
+    ? (raw.languages as string[]).map(String)
     : ["English"];
 
   const areas = Array.isArray(raw.areas)
-    ? (raw.areas as string[])
-  : [str(raw.area, "")].filter(Boolean);
+    ? (raw.areas as string[]).map(String)
+    : [str(raw.area, "")].filter(Boolean);
 
-  const rating = Number(raw.ratingAvg ?? raw.rating) || 4.5;
-  const reviewCount = Number(raw.ratingCount ?? raw.reviewCount) || 0;
+  const reviewsSummary =
+    (raw.reviewsSummary as Record<string, unknown> | undefined) ?? {};
+  const rating =
+    Number(raw.ratingAvg ?? raw.rating ?? reviewsSummary.average ?? reviewsSummary.avg) ||
+    4.5;
+  const reviewCount =
+    Number(
+      raw.ratingCount ??
+        raw.reviewCount ??
+        reviewsSummary.count ??
+        reviewsSummary.total,
+    ) || 0;
+  const verified = Boolean(raw.verified ?? raw.isVerified ?? true);
+
+  const yearsRaw = raw.yearsExperience ?? raw.yearsOfExperience;
+  const yearsExperience =
+    typeof yearsRaw === "number"
+      ? yearsRaw
+      : typeof yearsRaw === "string"
+        ? Number(yearsRaw.split("_")[0]) || 1
+        : 1;
 
   const base: Caregiver = {
     id,
     name,
-    verified: Boolean(raw.verified ?? true),
+    verified,
     category: categoryKey,
     categoryLabel,
     rating,
@@ -198,7 +361,7 @@ export function mapCaregiverDetailToProfile(
     arrangement: arrangementsRaw[0] as Caregiver["arrangement"],
     gender: str(raw.gender, "female") === "male" ? "male" : "female",
     languages,
-    imageUrl: str(raw.photoUrl ?? raw.imageUrl, assets.defaultAvatar),
+    imageUrl: str(raw.photoUrl ?? raw.imageUrl ?? raw.avatarUrl, assets.defaultAvatar),
     saved: Boolean(raw.saved),
     contacted: Boolean(raw.contacted),
     recipientIds: [],
@@ -207,21 +370,16 @@ export function mapCaregiverDetailToProfile(
   return {
     ...base,
     firstName: firstName(name),
-    headline: str(raw.headline ?? raw.bio, "Trusted caregiver"),
+    headline: str(raw.headline ?? raw.tagline ?? raw.bio, "Trusted caregiver"),
     reviewCount,
-    yearsExperience:
-      Number(raw.yearsExperience) ||
-      (typeof raw.yearsOfExperience === "string"
-        ? Number(raw.yearsOfExperience.split("_")[0]) || 1
-        : Number(raw.yearsOfExperience)) ||
-      1,
+    yearsExperience,
     about: str(
-      raw.about ?? raw.bio,
+      raw.about ?? raw.bio ?? raw.description,
       "Profile details will appear here once the caregiver completes their profile.",
     ),
     services: services.length ? services : [categoryLabel],
     alsoOffers: Array.isArray(raw.alsoOffers)
-      ? (raw.alsoOffers as string[])
+      ? (raw.alsoOffers as string[]).map(String)
       : [],
     arrangements: arrangements.length ? arrangements : ["Full day"],
     areasCovered: areas.length ? areas : [base.area || "Lagos"],
@@ -233,18 +391,14 @@ export function mapCaregiverDetailToProfile(
       categoryKey === "clinical"
         ? str(raw.clinicalNote, "Verified clinical credentials on file.")
         : undefined,
-    experience: [],
-    availability: emptyAvailability(),
+    experience: mapExperience(raw.qualifications ?? raw.experience),
+    availability: mapAvailability(raw.availability),
     availabilityNote: str(
       raw.availabilityNote,
       "Message to confirm exact days and times.",
     ),
     reviews: [],
-    priceBreakdown: fromKobo
-      ? [{ label: "From", amountLabel: formatNairaFromKobo(fromKobo) }]
-      : [],
-    verification: raw.verified
-      ? [{ id: "id", label: "ID verified", status: "Verified" }]
-      : [],
+    priceBreakdown: mapPriceBreakdown(raw, fromKobo),
+    verification: mapVerificationItems(raw.verification, verified),
   };
 }

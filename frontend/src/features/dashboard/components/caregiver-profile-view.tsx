@@ -9,10 +9,10 @@ import {
   MapPin,
   Star,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { SafeImage } from "@/components/ui/safe-image";
 import { BookCaregiverModal } from "@/features/dashboard/components/book-caregiver-modal";
 import { CareseekerShell } from "@/features/dashboard/components/careseeker-shell";
 import { CareseekerTopbar } from "@/features/dashboard/components/careseeker-topbar";
@@ -153,15 +153,24 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
               Caregiver profile unavailable
             </p>
             <p className="mt-2 text-sm text-navy/55">
-              Detailed caregiver profiles will appear here once the caregivers
-              API is available. ({caregiverId})
+              We couldn&apos;t load this caregiver. They may not be approved for
+              Find Care yet, or the profile request failed.
             </p>
-            <Link
-              href="/careseeker/caregivers"
-              className="mt-5 inline-flex text-sm font-semibold text-brand-blue hover:text-brand-blue-hover"
-            >
-              Back to Find Care
-            </Link>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="inline-flex h-10 items-center justify-center rounded-full bg-navy px-5 text-sm font-semibold text-white"
+              >
+                Reload
+              </button>
+              <Link
+                href="/careseeker/caregivers"
+                className="inline-flex h-10 items-center justify-center rounded-full border border-[#D7E0EA] bg-white px-5 text-sm font-semibold text-navy"
+              >
+                Back
+              </Link>
+            </div>
           </div>
         </div>
       </CareseekerShell>
@@ -181,7 +190,7 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
             <Card>
               <div className="flex gap-4">
                 <div className="relative size-20 shrink-0 overflow-hidden rounded-2xl bg-surface-soft sm:size-24">
-                  <Image
+                  <SafeImage
                     src={profile.imageUrl}
                     alt=""
                     fill
