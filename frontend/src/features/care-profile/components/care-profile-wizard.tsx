@@ -9,12 +9,15 @@ import {
   Phone,
   User,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "@/lib/api";
 import {
   completeOnboarding,
   getOnboardingProfile,
   getOnboardingSummary,
+  isOnboardingAlreadyCompletedError,
+  isOnboardingCompleted,
   reviewOnboarding,
   saveOnboardingStep,
   type OnboardingStep,
@@ -1663,6 +1666,7 @@ function ReviewSummaryStep({
 }
 
 export function CareProfileWizard() {
+  const router = useRouter();
   const stepIndex = useCareProfileStore((state) => state.stepIndex);
   const isReviewing = useCareProfileStore((state) => state.isReviewing);
   const isComplete = useCareProfileStore((state) => state.isComplete);
@@ -1682,33 +1686,49 @@ export function CareProfileWizard() {
   const [saving, setSaving] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [reviewMissing, setReviewMissing] = useState<string[]>([]);
+  const [returningHome, setReturningHome] = useState(false);
 
   useEffect(() => {
-    if (hydrated) {
-      setLoadPending(false);
-      return;
-    }
     let cancelled = false;
     void (async () => {
       try {
-        const [{ profile }, summary] = await Promise.all([
-          getOnboardingProfile(),
-          getOnboardingSummary().catch(() => null),
-        ]);
+        // Always re-check summary so a completed account isn't stuck on a
+        // stale in-memory draft after login in the same SPA session.
+        const summary = await getOnboardingSummary().catch(() => null);
         if (cancelled) return;
-        const complete =
-          summary?.status === "completed" ||
-          profile?.status === "completed";
-        hydrateDraft(profileToDraft(profile ?? {}), { complete: Boolean(complete) });
+        if (isOnboardingCompleted(summary)) {
+          setReturningHome(true);
+          completeSetup();
+          router.replace("/careseeker");
+          return;
+        }
+        if (hydrated) {
+          setLoadPending(false);
+          return;
+        }
+        const { profile } = await getOnboardingProfile();
+        if (cancelled) return;
+        if (isOnboardingCompleted(summary, profile)) {
+          setReturningHome(true);
+          hydrateDraft(profileToDraft(profile ?? {}), { complete: true });
+          router.replace("/careseeker");
+          return;
+        }
+        hydrateDraft(profileToDraft(profile ?? {}), { complete: false });
       } catch (err) {
         if (cancelled) return;
-        if (err instanceof ApiError && err.status === 403) {
+        if (
+          (err instanceof ApiError && err.status === 403) ||
+          isOnboardingAlreadyCompletedError(err)
+        ) {
+          setReturningHome(true);
           hydrateDraft(useCareProfileStore.getState().draft, { complete: true });
-        } else {
-          setLoadError(
-            err instanceof Error ? err.message : "Could not load your profile.",
-          );
+          router.replace("/careseeker");
+          return;
         }
+        setLoadError(
+          err instanceof Error ? err.message : "Could not load your profile.",
+        );
       } finally {
         if (!cancelled) setLoadPending(false);
       }
@@ -1716,7 +1736,7 @@ export function CareProfileWizard() {
     return () => {
       cancelled = true;
     };
-  }, [hydrated, hydrateDraft]);
+  }, [hydrated, hydrateDraft, completeSetup, router]);
 
   const persistStep = useCallback(
     async (uiStepIndex: number): Promise<boolean> => {
@@ -1728,6 +1748,12 @@ export function CareProfileWizard() {
         await saveOnboardingStep(apiStep, payload);
         return true;
       } catch (err) {
+        if (isOnboardingAlreadyCompletedError(err)) {
+          setReturningHome(true);
+          completeSetup();
+          router.replace("/careseeker");
+          return false;
+        }
         setSaveError(
           err instanceof Error ? err.message : "Could not save this step.",
         );
@@ -1736,7 +1762,7 @@ export function CareProfileWizard() {
         setSaving(false);
       }
     },
-    [draft],
+    [draft, completeSetup, router],
   );
 
   const showReviewSummary = isReviewing && !editingFromReview;
@@ -1791,6 +1817,10 @@ export function CareProfileWizard() {
       await completeOnboarding();
       completeSetup();
     } catch (err) {
+      if (isOnboardingAlreadyCompletedError(err)) {
+        completeSetup();
+        return;
+      }
       setSaveError(
         err instanceof Error ? err.message : "Could not complete setup.",
       );
@@ -1811,12 +1841,12 @@ export function CareProfileWizard() {
     prevStep();
   }
 
-  if (isComplete) {
-    return <CareProfileComplete />;
+  if (returningHome || loadPending) {
+    return <CareProfileWizardSkeleton />;
   }
 
-  if (loadPending) {
-    return <CareProfileWizardSkeleton />;
+  if (isComplete) {
+    return <CareProfileComplete />;
   }
 
   const sharedNav: StepNavProps = {

@@ -16,6 +16,7 @@ import {
   signInWithEmail,
   signInWithGoogle,
 } from "@/features/auth/services/auth-service";
+import { resolveCareseekerEntryHref } from "@/features/onboarding/services/onboarding-service";
 
 function GoogleIcon({ className }: { className?: string }) {
   return (
@@ -67,7 +68,6 @@ export function LoginForm({
   const closeModal = useAuthModalStore((state) => state.closeModal);
   const loginRole = useAuthModalStore((state) => state.signupRole);
   const isCaregiver = loginRole === "caregiver";
-  const afterLoginHref = isCaregiver ? "/caregiver" : "/careseeker/care-profile";
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -138,7 +138,10 @@ export function LoginForm({
 
       closeModal();
       onClose?.();
-      router.push(afterLoginHref);
+      const href = isCaregiver
+        ? "/caregiver"
+        : await resolveCareseekerEntryHref();
+      router.push(href);
     } catch {
       setBannerError("We couldn't sign you in. Please try again.");
     } finally {
