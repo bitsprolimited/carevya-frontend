@@ -120,3 +120,58 @@ export async function backendFetch<T>(
 
   return payload as T;
 }
+
+function filenameFromDisposition(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const utf = header.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf?.[1]) {
+    try {
+      return decodeURIComponent(utf[1]);
+    } catch {
+      return utf[1];
+    }
+  }
+  const plain = header.match(/filename="?([^"]+)"?/i);
+  return plain?.[1]?.trim() || fallback;
+}
+
+/**
+ * Authenticated file download via the same-origin `/api/backend` proxy.
+ * Used for endpoints that return an attachment instead of a JSON envelope.
+ */
+export async function backendDownload(
+  path: string,
+  options: RequestOptions = {},
+): Promise<{ blob: Blob; filename: string }> {
+  const { headers, query, method, signal } = options;
+  const response = await fetch(buildUrl(path, query), {
+    method: method ?? "GET",
+    signal,
+    credentials: "include",
+    headers: {
+      Accept: "*/*",
+      ...headers,
+    },
+  });
+
+  if (!response.ok) {
+    const payload = await parseBody(response);
+    throw new ApiError(
+      messageFromBody(
+        payload,
+        `Request failed with status ${String(response.status)}`,
+      ),
+      response.status,
+      payload,
+    );
+  }
+
+  const blob = await response.blob();
+  return {
+    blob,
+    filename: filenameFromDisposition(
+      response.headers.get("content-disposition"),
+      "carevya-export.json",
+    ),
+  };
+}

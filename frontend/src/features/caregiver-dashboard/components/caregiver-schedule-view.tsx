@@ -9,16 +9,12 @@ import {
   Pencil,
   Plus,
 } from "lucide-react";
-import Image from "next/image";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { SafeImage } from "@/components/ui/safe-image";
 import { AddTimeOffModal } from "@/features/caregiver-dashboard/components/add-time-off-modal";
 import { EditWeeklyVisitsModal } from "@/features/caregiver-dashboard/components/edit-weekly-visits-modal";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
-import {
-  getCaregiverReportBookingOptionsFromStore,
-  useCaregiverBookingsStore,
-} from "@/features/caregiver-dashboard/hooks/use-caregiver-bookings-store";
 import {
   createCaregiverTimeOff,
   getCaregiverAvailability,
@@ -27,14 +23,24 @@ import {
   setCaregiverAcceptingRequests,
   type TimeBand,
 } from "@/features/caregiver-dashboard/services/caregiver-availability-service";
+import {
+  getCaregiverSchedule,
+  getCaregiverScheduleContexts,
+} from "@/features/caregiver-dashboard/services/caregiver-schedule-service";
+import {
+  bookingsFromScheduleDays,
+  mapScheduleContexts,
+  mapScheduleDays,
+  mapScheduleTimeOff,
+  mapScheduleWeeklyVisits,
+  type ScheduleDayCell,
+} from "@/features/caregiver-dashboard/lib/map-caregiver-schedule";
 import { pick, str } from "@/features/caregiver-dashboard/lib/record-helpers";
 import {
   bookingPreferences as bookingPreferencesFallback,
   buildMonthCells,
   formatScheduleDateKey,
   formatScheduleRangeLabel,
-  scheduleBookingBlocks,
-  schedulePatients,
   weeklyVisitRows as weeklyVisitRowsFallback,
 } from "@/features/caregiver-dashboard/data/mock-schedule";
 import type {
@@ -152,8 +158,11 @@ const accentStyles = {
   },
 } as const;
 
-function patientFor(id: string): SchedulePatient | undefined {
-  return schedulePatients.find((patient) => patient.id === id);
+function patientFor(
+  id: string,
+  patients: SchedulePatient[],
+): SchedulePatient | undefined {
+  return patients.find((patient) => patient.id === id);
 }
 
 function AcceptingToggle({
@@ -194,9 +203,11 @@ function AcceptingToggle({
 
 function ScheduleFilter({
   selectedId,
+  patients,
   onChange,
 }: {
   selectedId: string;
+  patients: SchedulePatient[];
   onChange: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -204,7 +215,7 @@ function ScheduleFilter({
   const menuId = useId();
 
   const selectedPatient =
-    selectedId === "all" ? null : patientFor(selectedId);
+    selectedId === "all" ? null : patientFor(selectedId, patients);
 
   useEffect(() => {
     if (!open) return;
@@ -236,7 +247,7 @@ function ScheduleFilter({
       >
         <span className="relative size-6 overflow-hidden rounded-full bg-surface-soft">
           {selectedPatient ? (
-            <Image
+            <SafeImage
               src={selectedPatient.avatarUrl}
               alt=""
               fill
@@ -286,7 +297,7 @@ function ScheduleFilter({
               <Check className="size-4 text-brand-blue" aria-hidden />
             ) : null}
           </button>
-          {schedulePatients.map((patient) => {
+          {patients.map((patient) => {
             const selected = selectedId === patient.id;
             return (
               <button
@@ -304,7 +315,7 @@ function ScheduleFilter({
                 )}
               >
                 <span className="relative size-9 overflow-hidden rounded-full bg-surface-soft">
-                  <Image
+                  <SafeImage
                     src={patient.avatarUrl}
                     alt=""
                     fill
@@ -361,8 +372,8 @@ export function CaregiverScheduleView() {
     return new Date(now.getFullYear(), now.getMonth(), 1);
   });
   const [filterId, setFilterId] = useState("all");
-  const bookingItems = useCaregiverBookingsStore((state) => state.items);
-  const loadBookings = useCaregiverBookingsStore((state) => state.load);
+  const [patients, setPatients] = useState<SchedulePatient[]>([]);
+  const [scheduleDays, setScheduleDays] = useState<ScheduleDayCell[]>([]);
   const [accepting, setAccepting] = useState(true);
   const [timeOff, setTimeOff] = useState<TimeOffEntry[]>([]);
   const [weeklyVisitRows, setWeeklyVisitRows] = useState<WeeklyVisitRow[]>(
@@ -375,41 +386,71 @@ export function CaregiverScheduleView() {
   const [scheduleLoading, setScheduleLoading] = useState(true);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
 
+  const monthQuery = `${monthCursor.getFullYear()}-${String(monthCursor.getMonth() + 1).padStart(2, "0")}`;
+
   const refreshSchedule = useCallback(async () => {
     setScheduleLoading(true);
     setScheduleError(null);
     try {
-      const [availability, timeOffRes] = await Promise.all([
+      const [availability, timeOffRes, contexts, schedule] = await Promise.all([
         getCaregiverAvailability(),
         listCaregiverTimeOff(),
+        getCaregiverScheduleContexts(),
+        getCaregiverSchedule({
+          month: monthQuery,
+          context: filterId === "all" ? "all" : filterId,
+        }),
       ]);
       const block = availability.availability;
       setAccepting(Boolean(block?.acceptingNewRequests ?? true));
-      setWeeklyVisitRows(mapWeeklyVisits(block?.weeklyVisits));
+      const weeklyFromSchedule = mapScheduleWeeklyVisits(schedule.weeklyVisits);
+      const scheduleHasSlots = Boolean(
+        weeklyFromSchedule?.some((row) => row.slots.length > 0),
+      );
+      setWeeklyVisitRows(
+        scheduleHasSlots && weeklyFromSchedule
+          ? weeklyFromSchedule
+          : mapWeeklyVisits(block?.weeklyVisits),
+      );
       setBookingPreferences(
         mapBookingPreferences(
-          block?.bookingPreferences as Record<string, unknown> | undefined,
+          (schedule.bookingPreferences as Record<string, unknown> | undefined) ??
+            (block?.bookingPreferences as Record<string, unknown> | undefined),
         ),
       );
-      const mapped = (timeOffRes.timeOff ?? []).map((entry, index) => ({
-        id: str(pick(entry, "id"), `toff-${index}`),
-        reason: str(pick(entry, "reason"), "Time off"),
-        startDate: str(pick(entry, "startsOn", "startDate"), ""),
-        endDate: str(pick(entry, "endsOn", "endDate"), ""),
-      }));
-      setTimeOff(mapped.filter((entry) => entry.startDate && entry.endDate));
+      const mappedTimeOff = mapScheduleTimeOff(
+        schedule.timeOff?.length ? schedule.timeOff : timeOffRes.timeOff,
+      );
+      if (mappedTimeOff.length) {
+        setTimeOff(mappedTimeOff);
+      } else {
+        const mapped = (timeOffRes.timeOff ?? []).map((entry, index) => ({
+          id: str(pick(entry, "id"), `toff-${index}`),
+          reason: str(pick(entry, "reason"), "Time off"),
+          startDate: str(pick(entry, "startsOn", "startDate"), ""),
+          endDate: str(pick(entry, "endsOn", "endDate"), ""),
+        }));
+        setTimeOff(mapped.filter((entry) => entry.startDate && entry.endDate));
+      }
+      const mappedPatients = mapScheduleContexts(contexts);
+      setPatients(mappedPatients);
+      if (
+        filterId !== "all" &&
+        !mappedPatients.some((patient) => patient.id === filterId)
+      ) {
+        setFilterId("all");
+      }
+      setScheduleDays(
+        mapScheduleDays(schedule, filterId === "all" ? "all" : filterId),
+      );
     } catch (err) {
       setScheduleError(
-        err instanceof Error ? err.message : "Failed to load availability",
+        err instanceof Error ? err.message : "Failed to load schedule",
       );
     } finally {
       setScheduleLoading(false);
     }
-  }, []);
-
-  useEffect(() => {
-    void loadBookings("in_progress");
-  }, [loadBookings]);
+  }, [filterId, monthQuery]);
 
   useEffect(() => {
     let cancelled = false;
@@ -425,23 +466,15 @@ export function CaregiverScheduleView() {
     };
   }, [refreshSchedule]);
 
-  const scheduleBookingsFromApi = useMemo(
-    () =>
-      getCaregiverReportBookingOptionsFromStore(bookingItems).map((item) => ({
-        id: item.id,
-        reference: item.reference,
-        patientId: item.id,
-        arrangement: item.careLabel,
-        startDate: "",
-        endDate: "",
-        startTimeLabel: item.dateLabel,
-      })),
-    [bookingItems],
+  const calendarBookings = useMemo(
+    () => bookingsFromScheduleDays(scheduleDays),
+    [scheduleDays],
   );
-  const calendarBookings =
-    scheduleBookingsFromApi.length > 0
-      ? scheduleBookingsFromApi
-      : scheduleBookingBlocks;
+  const dayMap = useMemo(() => {
+    const map = new Map<string, ScheduleDayCell>();
+    for (const day of scheduleDays) map.set(day.date, day);
+    return map;
+  }, [scheduleDays]);
 
   const monthLabel = monthCursor.toLocaleDateString("en-US", {
     month: "long",
@@ -480,7 +513,11 @@ export function CaregiverScheduleView() {
         />
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <ScheduleFilter selectedId={filterId} onChange={setFilterId} />
+          <ScheduleFilter
+            selectedId={filterId}
+            patients={patients}
+            onChange={setFilterId}
+          />
           <AcceptingToggle
             checked={accepting}
             onChange={(next) => {
@@ -574,21 +611,31 @@ export function CaregiverScheduleView() {
 
                 const dateKey = formatScheduleDateKey(date);
                 const isToday = dateKey === today;
-                const covering = dayBookings(dateKey, filterId, calendarBookings);
-                const isFree = covering.length === 0;
-                const startBooking = startChipForDay(
-                  dateKey,
-                  filterId,
-                  calendarBookings,
-                );
+                const day = dayMap.get(dateKey);
+                const covering =
+                  day?.covering ??
+                  dayBookings(dateKey, filterId, calendarBookings);
+                const startBooking =
+                  day?.startBooking ??
+                  startChipForDay(dateKey, filterId, calendarBookings);
+                const isFree = day ? day.free : covering.length === 0;
                 const startPatient = startBooking
-                  ? patientFor(startBooking.patientId)
+                  ? patientFor(startBooking.patientId, patients) ?? {
+                      id: startBooking.patientId,
+                      firstName: startBooking.arrangement,
+                      fullName: startBooking.arrangement,
+                      relation: "",
+                      avatarUrl: "",
+                      accent: "pink" as const,
+                    }
                   : null;
                 const blocked = covering.length > 0 && !startBooking;
-                const timeOffHit = timeOff.some(
-                  (entry) =>
-                    entry.startDate <= dateKey && dateKey <= entry.endDate,
-                );
+                const timeOffHit =
+                  Boolean(day?.timeOff) ||
+                  timeOff.some(
+                    (entry) =>
+                      entry.startDate <= dateKey && dateKey <= entry.endDate,
+                  );
 
                 return (
                   <div

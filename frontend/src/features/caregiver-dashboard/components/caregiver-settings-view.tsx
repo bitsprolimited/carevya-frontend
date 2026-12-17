@@ -9,7 +9,13 @@ import { Toggle } from "@/components/ui/toggle";
 import { DeleteCaregiverAccountModal } from "@/features/caregiver-dashboard/components/delete-caregiver-account-modal";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
-import { requestAccountDataExport } from "@/features/account/services/account-service";
+import {
+  downloadAccountDataExport,
+  isAccountExportReady,
+  requestAccountDataExport,
+  triggerBrowserDownload,
+  waitForAccountDataExport,
+} from "@/features/account/services/account-service";
 import {
   getSettings,
   type ChannelTogglesDto,
@@ -73,9 +79,6 @@ export function CaregiverSettingsView() {
 
   useEffect(() => {
     if (settingsPageCache && isCacheFresh(settingsPageCache.at)) {
-      setRows(settingsPageCache.rows);
-      setShareAfterRequest(settingsPageCache.shareAfterRequest);
-      setLoading(false);
       return;
     }
     let cancelled = false;
@@ -255,8 +258,46 @@ export function CaregiverSettingsView() {
                 onClick={() => {
                   void (async () => {
                     try {
-                      await requestAccountDataExport();
-                      appToast.success("Data export requested — we'll email you when it's ready.");
+                      const created = await requestAccountDataExport();
+                      const requestId =
+                        created.request?.id ??
+                        (typeof created.export?.id === "string"
+                          ? created.export.id
+                          : "");
+                      if (!requestId) {
+                        appToast.success(
+                          "Data export requested — we'll email you when it's ready.",
+                        );
+                        return;
+                      }
+                      const status = isAccountExportReady(created.request)
+                        ? created.request
+                        : await waitForAccountDataExport(requestId);
+                      if (
+                        status?.downloadUrl &&
+                        /^https?:\/\//i.test(status.downloadUrl) &&
+                        !status.downloadUrl.includes("/account/export/")
+                      ) {
+                        window.open(
+                          status.downloadUrl,
+                          "_blank",
+                          "noopener,noreferrer",
+                        );
+                        appToast.success("Your data export is ready.");
+                        return;
+                      }
+                      try {
+                        const file = await downloadAccountDataExport(
+                          requestId,
+                          status?.downloadUrl ?? created.request?.downloadUrl,
+                        );
+                        triggerBrowserDownload(file.blob, file.filename);
+                        appToast.success("Your data export downloaded.");
+                      } catch {
+                        appToast.success(
+                          "Data export requested — we'll email you when it's ready.",
+                        );
+                      }
                     } catch (err) {
                       appToast.error(
                         err instanceof Error

@@ -18,6 +18,10 @@ const ISSUE_LABEL_TO_API: Record<string, IssueReportCategory> = {
   "Something else": "other",
 };
 
-export function issueCategoryFromLabel(label: string): IssueReportCategory {
+export function issueCategoryFromLabel(
+  label: string,
+  value?: string,
+): IssueReportCategory {
+  if (value) return value;
   return ISSUE_LABEL_TO_API[label] ?? "other";
 }
