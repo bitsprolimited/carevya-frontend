@@ -9,7 +9,6 @@ import {
   X,
 } from "lucide-react";
 import Image from "next/image";
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { BookingStatusBadge } from "@/features/dashboard/components/booking-status-badge";
@@ -21,6 +20,7 @@ export function BookingDetailsDrawer({
   open,
   onClose,
   onMessage,
+  onFindSimilar,
   onConfirm,
   onAcceptProposal,
   onCancel,
@@ -33,6 +33,7 @@ export function BookingDetailsDrawer({
   open: boolean;
   onClose: () => void;
   onMessage: () => void;
+  onFindSimilar?: () => void;
   onConfirm: () => void;
   onAcceptProposal: () => void;
   onCancel: () => void;
@@ -57,15 +58,20 @@ export function BookingDetailsDrawer({
 
   const [priceNaira, setPriceNaira] = useState("");
   const [agreeing, setAgreeing] = useState(false);
+  const priceSeedKey =
+    open && booking
+      ? `${booking.id}:${booking.listedPriceKobo ?? ""}:${booking.agreedPriceKobo ?? ""}:${booking.priceAmount}`
+      : "";
+  const [appliedPriceSeedKey, setAppliedPriceSeedKey] = useState("");
 
-  useEffect(() => {
-    if (!open || !booking) return;
+  if (open && booking && appliedPriceSeedKey !== priceSeedKey) {
     const seedKobo =
       booking.listedPriceKobo ?? booking.agreedPriceKobo ?? booking.priceAmount * 100;
     const seedNaira = seedKobo > 0 ? Math.round(seedKobo / 100) : booking.priceAmount;
+    setAppliedPriceSeedKey(priceSeedKey);
     setPriceNaira(seedNaira > 0 ? String(seedNaira) : "");
     setAgreeing(false);
-  }, [open, booking?.id, booking?.listedPriceKobo, booking?.agreedPriceKobo, booking?.priceAmount]);
+  }
 
   const parsedPriceKobo = (() => {
     const naira = Number(priceNaira.replace(/,/g, ""));
@@ -325,13 +331,16 @@ export function BookingDetailsDrawer({
 
         <div className="border-t border-[#E8EEF5] px-5 py-4">
           {booking.status === "declined" ? (
-            <Link
-              href="/careseeker/caregivers"
-              onClick={onClose}
+            <button
+              type="button"
+              onClick={() => {
+                onFindSimilar?.();
+                onClose();
+              }}
               className="inline-flex h-11 w-full items-center justify-center rounded-full bg-brand-blue text-sm font-semibold text-white hover:bg-brand-blue-hover"
             >
               Find similar caregivers →
-            </Link>
+            </button>
           ) : isConfirmed ? (
             <>
               <Button

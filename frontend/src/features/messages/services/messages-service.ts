@@ -48,9 +48,32 @@ export type ThreadsListResult = {
   meta?: Record<string, unknown>;
 };
 
+export type CreateThreadDto = {
+  caregiverId: string;
+  message: string;
+  requestCall?: boolean;
+};
+
+export type CreateThreadResult = {
+  thread?: {
+    id: string;
+    created?: boolean;
+  };
+  message?: Record<string, unknown>;
+  callRequest?: Record<string, unknown>;
+};
+
 /** GET /messages/threads */
 export function listMessageThreads(query?: ListThreadsQueryDto) {
   return backendFetch<ThreadsListResult>("/messages/threads", { query });
+}
+
+/** POST /messages/threads */
+export function createMessageThread(body: CreateThreadDto) {
+  return backendFetch<CreateThreadResult>("/messages/threads", {
+    method: "POST",
+    body,
+  });
 }
 
 /** GET /messages/threads/{id} */

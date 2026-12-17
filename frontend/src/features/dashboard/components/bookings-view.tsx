@@ -13,6 +13,7 @@ import { CareseekerShell } from "@/features/dashboard/components/careseeker-shel
 import { CareseekerTopbar } from "@/features/dashboard/components/careseeker-topbar";
 import { BookingsContentSkeleton } from "@/features/dashboard/components/dashboard-skeleton";
 import { MessageCaregiverModal } from "@/features/dashboard/components/message-caregiver-modal";
+import { SimilarCaregiversModal } from "@/features/dashboard/components/similar-caregivers-modal";
 import {
   fetchCaregiverProfile,
   getCaregiverProfile,
@@ -67,6 +68,7 @@ export function BookingsView() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messageOpen, setMessageOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [similarBookingId, setSimilarBookingId] = useState<string | null>(null);
   const [, setProfileReady] = useState(0);
   useEffect(() => {
     if (!hydrated) return;
@@ -81,16 +83,13 @@ export function BookingsView() {
     });
   }, [hydrated, loadBookings, tab, timeframe]);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    if (recipientId && recipients.some((item) => item.id === recipientId)) {
-      return;
-    }
-    if (recipients[0]?.id) setRecipientId(recipients[0].id);
-  }, [hydrated, recipients, recipientId]);
+  const activeRecipientId =
+    recipientId && recipients.some((item) => item.id === recipientId)
+      ? recipientId
+      : (recipients[0]?.id ?? null);
 
   const selectedRecipient =
-    recipients.find((item) => item.id === recipientId) ?? recipients[0];
+    recipients.find((item) => item.id === activeRecipientId) ?? recipients[0];
 
   const counts = useMemo(() => {
     const local = {
@@ -156,7 +155,7 @@ export function BookingsView() {
         <CareseekerTopbar
           title="Bookings"
           subtitle={`Track your bookings for ${selectedRecipient?.firstName ?? "your family"}.`}
-          recipientId={recipientId}
+          recipientId={activeRecipientId}
           onRecipientChange={setRecipientId}
         />
 
@@ -302,12 +301,13 @@ export function BookingsView() {
                       </td>
                       <td className="px-4 py-3.5">
                         {booking.status === "declined" ? (
-                          <Link
-                            href="/careseeker/caregivers"
+                          <button
+                            type="button"
+                            onClick={() => setSimilarBookingId(booking.id)}
                             className="text-sm font-semibold text-brand-blue hover:text-brand-blue-hover"
                           >
                             Find similar
-                          </Link>
+                          </button>
                         ) : booking.status === "accepted" ? (
                           <div className="flex items-center gap-2">
                             <Link
@@ -376,6 +376,11 @@ export function BookingsView() {
         open={Boolean(selected) && !reviewOpen}
         onClose={() => setSelectedId(null)}
         onMessage={() => setMessageOpen(true)}
+        onFindSimilar={() => {
+          if (!selected) return;
+          setSimilarBookingId(selected.id);
+          setSelectedId(null);
+        }}
         onViewAgreement={() => {
           setSelectedId(null);
           router.push("/careseeker/messages");
@@ -443,10 +448,17 @@ export function BookingsView() {
           open={messageOpen}
           onClose={() => setMessageOpen(false)}
           caregiver={selectedProfile}
-          recipientId={recipientId ?? undefined}
+          recipientId={activeRecipientId ?? undefined}
           bookingId={selected?.id}
         />
       ) : null}
+
+      <SimilarCaregiversModal
+        open={Boolean(similarBookingId)}
+        bookingId={similarBookingId}
+        recipientId={activeRecipientId}
+        onClose={() => setSimilarBookingId(null)}
+      />
     </CareseekerShell>
   );
 }
