@@ -119,6 +119,20 @@ export function getBookingThread(id: string) {
   return backendFetch<BookingThreadResult>(`/bookings/${id}/thread`);
 }
 
+export type SimilarCaregiversResult = {
+  source?: Record<string, unknown>;
+  caregivers?: Array<Record<string, unknown>>;
+  meta?: Record<string, unknown>;
+};
+
+/** GET /bookings/{id}/similar-caregivers */
+export function getSimilarCaregivers(id: string, query?: { page?: number }) {
+  return backendFetch<SimilarCaregiversResult>(
+    `/bookings/${id}/similar-caregivers`,
+    { query },
+  );
+}
+
 /** POST /bookings/{id}/confirm */
 export function confirmBooking(id: string, body: ConfirmBookingDto) {
   return backendFetch<{

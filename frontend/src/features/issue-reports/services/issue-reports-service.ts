@@ -6,7 +6,14 @@ export type IssueReportCategory =
   | "safety_concern"
   | "price_disagreement"
   | "unprofessional_behaviour"
-  | "other";
+  | "other"
+  | (string & {});
+
+export type IssueReportOption = {
+  value: string;
+  label: string;
+  description?: string;
+};
 
 export type IssueBookingOption = {
   id: string;
@@ -35,6 +42,16 @@ export type IssueReport = {
   status: "open" | "in_review" | "resolved";
   createdAt: string;
 };
+
+/** GET /issue-reports/options */
+export function getIssueReportOptions() {
+  return backendFetch<
+    | {
+        categories?: Array<Record<string, unknown> | IssueReportOption>;
+      }
+    | Array<Record<string, unknown> | IssueReportOption>
+  >("/issue-reports/options");
+}
 
 /** GET /issue-reports/booking-options */
 export function getIssueBookingOptions() {

@@ -20,9 +20,21 @@ import {
   initialsFromName,
 } from "@/features/caregiver-dashboard/lib/record-helpers";
 import { getCaregiverEarningsSummary } from "@/features/caregiver-dashboard/services/caregiver-earnings-service";
+import {
+  mapCaregiverAppointments,
+  type CaregiverAppointmentPreview,
+} from "@/features/caregiver-dashboard/lib/map-caregiver-home";
+import { getCaregiverAppointments } from "@/features/caregiver-dashboard/services/caregiver-home-service";
 import { mapThreadListItem } from "@/features/messages/lib/map-messages-api";
 import { listMessageThreads } from "@/features/messages/services/messages-service";
 import { cn } from "@/lib/utils";
+
+function monthRange(now = new Date()) {
+  const from = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const to = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(last).padStart(2, "0")}`;
+  return { from, to };
+}
 
 type RecentMessagePreview = {
   id: string;
@@ -118,6 +130,10 @@ export function CaregiverDashboardView() {
     [],
   );
   const [messagesLoading, setMessagesLoading] = useState(true);
+  const [appointments, setAppointments] = useState<CaregiverAppointmentPreview[]>(
+    [],
+  );
+  const [appointmentsLoading, setAppointmentsLoading] = useState(true);
 
   useEffect(() => {
     void loadRequests({ period: "this_month" });
@@ -149,6 +165,16 @@ export function CaregiverDashboardView() {
         setRecentMessages([]);
       } finally {
         setMessagesLoading(false);
+      }
+    })();
+    void (async () => {
+      try {
+        const result = await getCaregiverAppointments(monthRange());
+        setAppointments(mapCaregiverAppointments(result).slice(0, 5));
+      } catch {
+        setAppointments([]);
+      } finally {
+        setAppointmentsLoading(false);
       }
     })();
   }, [loadRequests, loadBookings]);
@@ -315,28 +341,45 @@ export function CaregiverDashboardView() {
                   View calendar →
                 </Link>
               </div>
-              <ol className="space-y-4">
-                {bookingItems.slice(0, 3).map((item, index) => (
-                  <li key={item.id} className="relative flex gap-3">
-                    {index < Math.min(bookingItems.length, 3) - 1 ? (
-                      <span
-                        className="absolute top-7 left-[5px] h-[calc(100%-0.5rem)] w-px bg-emerald-400"
-                        aria-hidden
-                      />
-                    ) : null}
-                    <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-emerald-500" />
-                    <div className="min-w-0">
-                      <p className="text-xs text-navy/45">
-                        {item.startsLabel}
-                      </p>
-                      <p className="mt-0.5 text-sm font-semibold text-navy">
-                        {item.patientName}
-                      </p>
-                      <p className="text-xs text-navy/55">{item.careLabel}</p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
+              {appointmentsLoading ? (
+                <p className="py-6 text-center text-sm text-navy/45">
+                  Loading appointments…
+                </p>
+              ) : appointments.length === 0 ? (
+                <p className="py-6 text-center text-sm text-navy/45">
+                  No appointments this month.
+                </p>
+              ) : (
+                <ol className="space-y-4">
+                  {appointments.map((item, index) => (
+                    <li key={item.id} className="relative flex gap-3">
+                      {index < appointments.length - 1 ? (
+                        <span
+                          className="absolute top-7 left-[5px] h-[calc(100%-0.5rem)] w-px bg-emerald-400"
+                          aria-hidden
+                        />
+                      ) : null}
+                      <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-emerald-500" />
+                      <div className="min-w-0">
+                        <p className="text-xs text-navy/45">{item.whenLabel}</p>
+                        {item.bookingId ? (
+                          <Link
+                            href={`/caregiver/bookings/${item.bookingId}`}
+                            className="mt-0.5 block text-sm font-semibold text-navy hover:text-brand-blue"
+                          >
+                            {item.name}
+                          </Link>
+                        ) : (
+                          <p className="mt-0.5 text-sm font-semibold text-navy">
+                            {item.name}
+                          </p>
+                        )}
+                        <p className="text-xs text-navy/55">{item.careLabel}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </section>
 
             <section className="rounded-2xl border border-[#E8EEF5] bg-white p-5 shadow-sm">

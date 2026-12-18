@@ -2,7 +2,7 @@
 
 import { BadgeCheck, Lock } from "lucide-react";
 import Image from "next/image";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Toggle } from "@/components/ui/toggle";
@@ -12,10 +12,11 @@ import { getBookingThread } from "@/features/bookings/services/bookings-service"
 import { buildCaregiverMessageDraft } from "@/features/dashboard/lib/message-draft";
 import type { CaregiverProfile } from "@/features/dashboard/types/caregiver-profile";
 import {
-  listMessageThreads,
+  createMessageThread,
   requestThreadCall,
   sendThreadMessage,
 } from "@/features/messages/services/messages-service";
+import { ApiError } from "@/lib/api";
 import { useSession } from "@/lib/auth-client";
 import { appToast } from "@/lib/toast";
 
@@ -48,9 +49,11 @@ export function MessageCaregiverModal({
   const [message, setMessage] = useState("");
   const [requestCall, setRequestCall] = useState(false);
   const [sending, setSending] = useState(false);
+  const draftKey = `${open ? "1" : "0"}:${caregiver.id}:${recipient?.id ?? ""}:${seekerName}`;
+  const [appliedDraftKey, setAppliedDraftKey] = useState("");
 
-  useEffect(() => {
-    if (!open || !recipient) return;
+  if (open && recipient && appliedDraftKey !== draftKey) {
+    setAppliedDraftKey(draftKey);
     setMessage(
       buildCaregiverMessageDraft({
         caregiver,
@@ -59,55 +62,53 @@ export function MessageCaregiverModal({
       }),
     );
     setRequestCall(false);
-  }, [open, caregiver, recipient, seekerName]);
-
-  async function resolveThreadId(): Promise<string | null> {
-    if (bookingId) {
-      try {
-        const linked = await getBookingThread(bookingId);
-        return linked.threadId;
-      } catch {
-        return null;
-      }
-    }
-    try {
-      const listed = await listMessageThreads({ limit: 100 });
-      const match = (listed.threads ?? []).find((thread) => {
-        const participant = thread.participant as Record<string, unknown> | null;
-        const participantId = String(
-          participant?.id ?? participant?.caregiverId ?? "",
-        );
-        return participantId === caregiver.id;
-      });
-      return match?.id ?? null;
-    } catch {
-      return null;
-    }
   }
 
   async function handleSend() {
     const body = message.trim();
     if (!body) return;
+    if (body.length > 2000) {
+      appToast.error("Keep the message under 2,000 characters.");
+      return;
+    }
     setSending(true);
     try {
-      const threadId = await resolveThreadId();
-      if (!threadId) {
-        appToast.error(
-          "No chat thread yet. Book this caregiver or open Messages first.",
-        );
-        return;
+      if (bookingId) {
+        try {
+          const linked = await getBookingThread(bookingId);
+          if (linked.threadId) {
+            await sendThreadMessage(linked.threadId, { body });
+            if (requestCall) {
+              await requestThreadCall(linked.threadId, {
+                note: `Call request for ${recipient?.fullName ?? "care recipient"}`,
+              });
+            }
+            onSent?.();
+            onClose();
+            appToast.success("Message sent");
+            return;
+          }
+        } catch {
+          // Fall through to POST /messages/threads to start or reuse a chat.
+        }
       }
-      await sendThreadMessage(threadId, { body });
-      if (requestCall) {
-        await requestThreadCall(threadId, {
-          note: `Call request for ${recipient?.fullName ?? "care recipient"}`,
-        });
+
+      const created = await createMessageThread({
+        caregiverId: caregiver.id,
+        message: body,
+        requestCall,
+      });
+      if (!created.thread?.id) {
+        appToast.error("Could not start this conversation.");
+        return;
       }
       onSent?.();
       onClose();
       appToast.success("Message sent");
-    } catch {
-      appToast.error("Could not send message");
+    } catch (err) {
+      appToast.error(
+        err instanceof ApiError ? err.message : "Could not send message",
+      );
     } finally {
       setSending(false);
     }

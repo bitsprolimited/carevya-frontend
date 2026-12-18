@@ -13,7 +13,12 @@ import {
   CAREGIVER_BOOKING_ISSUE_OPTIONS,
   issueCategoryFromLabel,
 } from "@/features/caregiver-dashboard/lib/issue-categories";
-import { createIssueReport } from "@/features/issue-reports/services/issue-reports-service";
+import {
+  createIssueReport,
+  getIssueReportOptions,
+  type IssueReportCategory,
+} from "@/features/issue-reports/services/issue-reports-service";
+import { isRecord, pick, str } from "@/features/caregiver-dashboard/lib/record-helpers";
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -42,13 +47,25 @@ export function CaregiverReportIssueModal({
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [issueOptions, setIssueOptions] = useState<
+    Array<{ label: string; value: IssueReportCategory }>
+  >(
+    CAREGIVER_BOOKING_ISSUE_OPTIONS.map((label) => ({
+      label,
+      value: issueCategoryFromLabel(label),
+    })),
+  );
   const [issue, setIssue] = useState<string>(CAREGIVER_BOOKING_ISSUE_OPTIONS[0]);
+  const [issueValue, setIssueValue] = useState<IssueReportCategory>(
+    issueCategoryFromLabel(CAREGIVER_BOOKING_ISSUE_OPTIONS[0]),
+  );
   const [selectedBookingId, setSelectedBookingId] = useState("");
   const [details, setDetails] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [safetyConcern, setSafetyConcern] = useState(false);
   const [issueMenuOpen, setIssueMenuOpen] = useState(false);
   const [bookingMenuOpen, setBookingMenuOpen] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
 
   const lockedOption = useMemo<CaregiverReportBookingOption | null>(() => {
     if (!bookingLabel || bookingOptions?.length) return null;
@@ -78,18 +95,72 @@ export function CaregiverReportIssueModal({
     selectableBookings.find((item) => item.id === selectedBookingId) ??
     selectableBookings[0];
 
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setIssue(issueOptions[0]?.label ?? CAREGIVER_BOOKING_ISSUE_OPTIONS[0]);
+      setIssueValue(
+        issueOptions[0]?.value ??
+          issueCategoryFromLabel(CAREGIVER_BOOKING_ISSUE_OPTIONS[0]),
+      );
+      setSelectedBookingId(
+        bookingOptions?.[0]?.id ?? lockedOption?.id ?? NO_BOOKING_OPTION.id,
+      );
+      setDetails("");
+      setFileName(null);
+      setSafetyConcern(false);
+      setIssueMenuOpen(false);
+      setBookingMenuOpen(false);
+    }
+  }
+
+  if (
+    open &&
+    issueOptions.length > 0 &&
+    !issueOptions.some((option) => option.value === issueValue)
+  ) {
+    setIssue(issueOptions[0].label);
+    setIssueValue(issueOptions[0].value);
+  }
+
   useEffect(() => {
     if (!open) return;
-    setIssue(CAREGIVER_BOOKING_ISSUE_OPTIONS[0]);
-    setSelectedBookingId(
-      bookingOptions?.[0]?.id ?? lockedOption?.id ?? NO_BOOKING_OPTION.id,
-    );
-    setDetails("");
-    setFileName(null);
-    setSafetyConcern(false);
-    setIssueMenuOpen(false);
-    setBookingMenuOpen(false);
-  }, [open, bookingOptions, lockedOption]);
+    let cancelled = false;
+    void getIssueReportOptions()
+      .then((payload) => {
+        if (cancelled) return;
+        const rows = Array.isArray(payload)
+          ? payload
+          : Array.isArray(payload?.categories)
+            ? payload.categories
+            : [];
+        const mapped = rows
+          .map((row) => {
+            if (typeof row === "string") {
+              return { label: row, value: issueCategoryFromLabel(row) };
+            }
+            if (!isRecord(row)) return null;
+            const label = str(pick(row, "label", "name", "title"), "");
+            const value = str(pick(row, "value", "id", "key", "category"), "");
+            if (!label && !value) return null;
+            return {
+              label: label || value,
+              value: value || issueCategoryFromLabel(label),
+            };
+          })
+          .filter(
+            (item): item is { label: string; value: IssueReportCategory } =>
+              Boolean(item),
+          );
+        if (mapped.length) setIssueOptions(mapped);
+      })
+      .catch(() => {
+        // Keep the local caregiver category list if options are unavailable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!issueMenuOpen && !bookingMenuOpen) return;
@@ -116,7 +187,7 @@ export function CaregiverReportIssueModal({
         : null;
     try {
       await createIssueReport({
-        category: issueCategoryFromLabel(issue),
+        category: issueCategoryFromLabel(issue, issueValue),
         bookingId,
         details: details.trim(),
         isSafetyConcern: safetyConcern,
@@ -182,14 +253,15 @@ export function CaregiverReportIssueModal({
             </button>
             {issueMenuOpen ? (
               <div className="absolute z-30 mt-2 w-full overflow-hidden rounded-2xl border border-[#E8EEF5] bg-white py-1 shadow-xl">
-                {CAREGIVER_BOOKING_ISSUE_OPTIONS.map((option) => {
-                  const selected = option === issue;
+                {issueOptions.map((option) => {
+                  const selected = option.label === issue;
                   return (
                     <button
-                      key={option}
+                      key={option.value + option.label}
                       type="button"
                       onClick={() => {
-                        setIssue(option);
+                        setIssue(option.label);
+                        setIssueValue(option.value);
                         setIssueMenuOpen(false);
                       }}
                       className={cn(
@@ -199,7 +271,7 @@ export function CaregiverReportIssueModal({
                           : "text-navy hover:bg-surface-soft",
                       )}
                     >
-                      {option}
+                      {option.label}
                       {selected ? (
                         <Check className="size-4" strokeWidth={3} aria-hidden />
                       ) : null}

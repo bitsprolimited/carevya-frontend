@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import {
   createIssueReport,
   getIssueBookingOptions,
+  getIssueReportOptions,
   type IssueBookingOption,
   type IssueReportCategory,
 } from "@/features/issue-reports/services/issue-reports-service";
@@ -16,7 +17,7 @@ import { ApiError } from "@/lib/api";
 import { assets } from "@/lib/assets";
 import { cn } from "@/lib/utils";
 
-const ISSUE_OPTIONS: {
+const FALLBACK_ISSUE_OPTIONS: {
   label: string;
   category: IssueReportCategory;
 }[] = [
@@ -30,6 +31,43 @@ const ISSUE_OPTIONS: {
   { label: "Unprofessional behaviour", category: "unprofessional_behaviour" },
   { label: "Something else", category: "other" },
 ];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function str(value: unknown, fallback = ""): string {
+  return typeof value === "string" && value.trim() ? value : fallback;
+}
+
+function mapIssueOptions(
+  payload: Awaited<ReturnType<typeof getIssueReportOptions>>,
+): Array<{ label: string; category: IssueReportCategory }> {
+  const rows = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.categories)
+      ? payload.categories
+      : [];
+  return rows
+    .map((row) => {
+      if (typeof row === "string") {
+        return { label: row, category: "other" as IssueReportCategory };
+      }
+      if (!isRecord(row)) return null;
+      const record = row as Record<string, unknown>;
+      const label = str(record.label ?? record.name ?? record.title);
+      const value = str(record.value ?? record.id ?? record.key ?? record.category);
+      if (!label && !value) return null;
+      return {
+        label: label || value,
+        category: (value || "other") as IssueReportCategory,
+      };
+    })
+    .filter(
+      (item): item is { label: string; category: IssueReportCategory } =>
+        Boolean(item),
+    );
+}
 
 type OpenMenu = "issue" | "booking" | null;
 
@@ -58,6 +96,7 @@ export function ReportIssueModal({
   const rootRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [issueOptions, setIssueOptions] = useState(FALLBACK_ISSUE_OPTIONS);
   const [issueIndex, setIssueIndex] = useState(0);
   const [bookingOptions, setBookingOptions] = useState<IssueBookingOption[]>(
     [],
@@ -71,30 +110,46 @@ export function ReportIssueModal({
   const [loadingOptions, setLoadingOptions] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const [wasOpen, setWasOpen] = useState(open);
+
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setIssueIndex(0);
+      setBookingId(null);
+      setDetails("");
+      setAttachmentFile(null);
+      setFileName(null);
+      setSafetyConcern(false);
+      setSubmitting(false);
+      setOpenMenu(null);
+      setError(null);
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
-    setIssueIndex(0);
-    setBookingId(null);
-    setDetails("");
-    setAttachmentFile(null);
-    setFileName(null);
-    setSafetyConcern(false);
-    setSubmitting(false);
-    setOpenMenu(null);
-    setError(null);
 
     let cancelled = false;
-    setLoadingOptions(true);
     void (async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      setLoadingOptions(true);
       try {
-        const options = await getIssueBookingOptions();
+        const [options, categories] = await Promise.all([
+          getIssueBookingOptions().catch(() => [] as IssueBookingOption[]),
+          getIssueReportOptions().catch(() => null),
+        ]);
         if (cancelled) return;
         setBookingOptions(Array.isArray(options) ? options : []);
+        const mapped = categories ? mapIssueOptions(categories) : [];
+        setIssueOptions(mapped.length ? mapped : FALLBACK_ISSUE_OPTIONS);
+        setIssueIndex(0);
       } catch {
         if (cancelled) return;
         // Spec: empty until bookings ship — keep "Not about a booking".
         setBookingOptions([]);
+        setIssueOptions(FALLBACK_ISSUE_OPTIONS);
       } finally {
         if (!cancelled) setLoadingOptions(false);
       }
@@ -116,7 +171,7 @@ export function ReportIssueModal({
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, [openMenu]);
 
-  const selectedIssue = ISSUE_OPTIONS[issueIndex] ?? ISSUE_OPTIONS[0];
+  const selectedIssue = issueOptions[issueIndex] ?? issueOptions[0] ?? FALLBACK_ISSUE_OPTIONS[0];
   const selectedBooking =
     bookingId == null
       ? null
@@ -215,7 +270,7 @@ export function ReportIssueModal({
             </button>
             {openMenu === "issue" ? (
               <div className="absolute z-30 mt-2 w-full overflow-hidden rounded-2xl border border-[#E8EEF5] bg-white py-1 shadow-xl">
-                {ISSUE_OPTIONS.map((option, index) => {
+                {issueOptions.map((option, index) => {
                   const selected = issueIndex === index;
                   return (
                     <button
@@ -223,7 +278,10 @@ export function ReportIssueModal({
                       type="button"
                       onClick={() => {
                         setIssueIndex(index);
-                        if (option.category === "safety_concern") {
+                        if (
+                          option.category === "safety_concern" ||
+                          /safety|abuse|neglect/i.test(option.label)
+                        ) {
                           setSafetyConcern(true);
                         }
                         setOpenMenu(null);

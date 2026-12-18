@@ -6,11 +6,16 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  deleteAccount,
-  getDeletionEligibility,
+  getCaregiverDeleteCheck,
+  requestCaregiverAccountDelete,
 } from "@/features/account/services/account-service";
-import { formatNaira, koboToNaira } from "@/features/caregiver-dashboard/lib/record-helpers";
-import { getCaregiverEarningsSummary } from "@/features/caregiver-dashboard/services/caregiver-earnings-service";
+import {
+  formatNaira,
+  isRecord,
+  koboToNaira,
+  pick,
+  str,
+} from "@/features/caregiver-dashboard/lib/record-helpers";
 import { ApiError } from "@/lib/api";
 
 export type CaregiverDeletionBlockers = {
@@ -29,13 +34,14 @@ export function DeleteCaregiverAccountModal({
 }) {
   const [confirmText, setConfirmText] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [loadingEligibility, setLoadingEligibility] = useState(false);
+  const [loadingEligibility, setLoadingEligibility] = useState(true);
   const [blockers, setBlockers] = useState<CaregiverDeletionBlockers>({
     activeBookingReference: null,
     availableToWithdraw: 0,
   });
   const [canDeleteApi, setCanDeleteApi] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [wasOpen, setWasOpen] = useState(open);
 
   const hasActiveBooking = Boolean(blockers.activeBookingReference);
   const hasBalance = blockers.availableToWithdraw > 0;
@@ -43,35 +49,50 @@ export function DeleteCaregiverAccountModal({
   const typedOk = confirmText.trim().toUpperCase() === "DELETE";
   const canDelete = typedOk && canDeleteApi && !blocked;
 
-  useEffect(() => {
-    if (!open) {
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setLoadingEligibility(true);
+      setCanDeleteApi(false);
+      setError(null);
+    } else {
       setConfirmText("");
       setSubmitting(false);
       setError(null);
-      return;
     }
+  }
+
+  useEffect(() => {
+    if (!open) return;
 
     let cancelled = false;
-    setLoadingEligibility(true);
-    setError(null);
     void (async () => {
       try {
-        const [eligibility, earnings] = await Promise.all([
-          getDeletionEligibility(),
-          getCaregiverEarningsSummary().catch(() => null),
-        ]);
+        const eligibility = await getCaregiverDeleteCheck();
         if (cancelled) return;
-        const available = koboToNaira(
-          earnings?.summary?.availableToWithdraw ??
-            earnings?.summary?.availableBalance ??
-            0,
-        );
+        const available = koboToNaira(eligibility.availableToWithdraw ?? 0);
+        const blockerRows = Array.isArray(eligibility.blockers)
+          ? eligibility.blockers
+          : [];
+        const bookingBlocker = blockerRows.find((row) => {
+          if (!isRecord(row)) return false;
+          const kind = str(pick(row, "type", "kind", "code"), "").toLowerCase();
+          return kind.includes("booking") || kind.includes("care");
+        });
+        const bookingLabel = isRecord(bookingBlocker)
+          ? str(
+              pick(bookingBlocker, "message", "label", "reference", "action"),
+              "",
+            )
+          : "";
+        const activeBookings = Number(eligibility.activeBookings ?? 0);
         setCanDeleteApi(Boolean(eligibility.canDelete));
         setBlockers({
           activeBookingReference:
-            eligibility.activeBookings > 0
-              ? `${eligibility.activeBookings} active booking(s)`
-              : null,
+            bookingLabel ||
+            (activeBookings > 0
+              ? `${activeBookings} active booking(s)`
+              : null),
           availableToWithdraw: available,
         });
       } catch (err) {
@@ -98,7 +119,7 @@ export function DeleteCaregiverAccountModal({
     setSubmitting(true);
     setError(null);
     try {
-      await deleteAccount();
+      await requestCaregiverAccountDelete("DELETE");
       await onDeleted?.();
       onClose();
     } catch (err) {
