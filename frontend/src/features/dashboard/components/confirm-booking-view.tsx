@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { BookingStatusBadge } from "@/features/dashboard/components/booking-status-badge";
 import { CareseekerShell } from "@/features/dashboard/components/careseeker-shell";
+import { DashboardPageSkeleton } from "@/features/dashboard/components/dashboard-skeleton";
 import { CareseekerTopbar } from "@/features/dashboard/components/careseeker-topbar";
 import { useBookingsStore } from "@/features/dashboard/hooks/use-bookings-store";
 import { appToast } from "@/lib/toast";
@@ -50,13 +51,7 @@ export function ConfirmBookingView({ bookingId }: { bookingId: string }) {
   const booking = useBookingsStore((state) => state.getById(bookingId));
 
   if (loading) {
-    return (
-      <CareseekerShell>
-        <div className="flex flex-1 items-center justify-center px-6 py-16 text-sm text-navy/55">
-          Loading booking…
-        </div>
-      </CareseekerShell>
-    );
+    return <DashboardPageSkeleton />;
   }
 
   if (!booking) {

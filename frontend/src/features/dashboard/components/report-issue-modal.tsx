@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   createIssueReport,
   getIssueBookingOptions,
@@ -322,9 +323,14 @@ export function ReportIssueModal({
                   : "border-[#D7E0EA]",
               )}
             >
-              <span className="truncate">
-                {loadingOptions ? "Loading bookings…" : bookingLabel}
-              </span>
+              {loadingOptions ? (
+                <Skeleton
+                  className="h-4 w-48 max-w-[80%]"
+                  aria-label="Loading bookings"
+                />
+              ) : (
+                <span className="truncate">{bookingLabel}</span>
+              )}
               <ChevronDown className="size-4 shrink-0 text-navy/40" aria-hidden />
             </button>
             {openMenu === "booking" ? (

@@ -9,7 +9,12 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
+import {
+  CaregiverListSkeleton,
+  CaregiverTableRowsSkeleton,
+} from "@/features/caregiver-dashboard/components/caregiver-skeleton";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
 import type { CaregiverBookingStatus } from "@/features/caregiver-dashboard/data/mock";
 import { useCaregiverBookingsStore } from "@/features/caregiver-dashboard/hooks/use-caregiver-bookings-store";
@@ -69,11 +74,13 @@ function StatCard({
   value,
   icon: Icon,
   tone,
+  loading = false,
 }: {
   label: string;
   value: string;
   icon: typeof CalendarDays;
   tone: "rose" | "blue" | "green" | "purple";
+  loading?: boolean;
 }) {
   const tones = {
     rose: {
@@ -110,9 +117,13 @@ function StatCard({
         <Icon className="size-5" aria-hidden />
       </span>
       <div className="min-w-0">
-        <p className="truncate text-lg font-bold tracking-tight text-navy sm:text-xl">
-          {value}
-        </p>
+        {loading ? (
+          <Skeleton className="my-1 h-6 w-16 bg-white/80" />
+        ) : (
+          <p className="truncate text-lg font-bold tracking-tight text-navy sm:text-xl">
+            {value}
+          </p>
+        )}
         <p className="text-xs text-navy/55">{label}</p>
       </div>
     </div>
@@ -123,7 +134,9 @@ export function CaregiverDashboardView() {
   const [searchQuery, setSearchQuery] = useState("");
   const requestCounts = useCaregiverRequestsStore((state) => state.counts);
   const loadRequests = useCaregiverRequestsStore((state) => state.load);
+  const requestsLoaded = useCaregiverRequestsStore((state) => state.loaded);
   const bookingItems = useCaregiverBookingsStore((state) => state.items);
+  const bookingsLoaded = useCaregiverBookingsStore((state) => state.loaded);
   const loadBookings = useCaregiverBookingsStore((state) => state.load);
   const [earningsLabel, setEarningsLabel] = useState("—");
   const [recentMessages, setRecentMessages] = useState<RecentMessagePreview[]>(
@@ -231,24 +244,28 @@ export function CaregiverDashboardView() {
             value={upcomingCount ? String(upcomingCount) : "0"}
             icon={CalendarDays}
             tone="rose"
+            loading={!bookingsLoaded}
           />
           <StatCard
             label="New request"
             value={String(requestCounts.pending)}
             icon={Inbox}
             tone="blue"
+            loading={!requestsLoaded}
           />
           <StatCard
             label="Earnings"
             value={earningsLabel}
             icon={CreditCard}
             tone="green"
+            loading={messagesLoading}
           />
           <StatCard
             label="Completed bookings"
             value={String(completedCount)}
             icon={ClipboardList}
             tone="purple"
+            loading={!bookingsLoaded}
           />
         </div>
 
@@ -279,6 +296,19 @@ export function CaregiverDashboardView() {
                   </tr>
                 </thead>
                 <tbody>
+                  {!bookingsLoaded ? (
+                    <CaregiverTableRowsSkeleton columns={6} rows={5} />
+                  ) : null}
+                  {bookingsLoaded && bookings.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-5 py-10 text-center text-sm text-navy/45"
+                      >
+                        No bookings yet.
+                      </td>
+                    </tr>
+                  ) : null}
                   {bookings.map((booking) => {
                     const status = statusStyles(booking.status);
                     return (
@@ -342,9 +372,7 @@ export function CaregiverDashboardView() {
                 </Link>
               </div>
               {appointmentsLoading ? (
-                <p className="py-6 text-center text-sm text-navy/45">
-                  Loading appointments…
-                </p>
+                <CaregiverListSkeleton rows={3} />
               ) : appointments.length === 0 ? (
                 <p className="py-6 text-center text-sm text-navy/45">
                   No appointments this month.
@@ -395,9 +423,7 @@ export function CaregiverDashboardView() {
                 </Link>
               </div>
               {messagesLoading && recentMessages.length === 0 ? (
-                <p className="py-6 text-center text-sm text-navy/45">
-                  Loading messages…
-                </p>
+                <CaregiverListSkeleton rows={3} />
               ) : recentMessages.length === 0 ? (
                 <p className="py-6 text-center text-sm text-navy/45">
                   No conversations yet.

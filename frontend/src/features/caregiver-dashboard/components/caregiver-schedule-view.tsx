@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { SafeImage } from "@/components/ui/safe-image";
+import { Skeleton } from "@/components/ui/skeleton";
 import { AddTimeOffModal } from "@/features/caregiver-dashboard/components/add-time-off-modal";
 import { EditWeeklyVisitsModal } from "@/features/caregiver-dashboard/components/edit-weekly-visits-modal";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
@@ -548,10 +549,6 @@ export function CaregiverScheduleView() {
             {scheduleError}
           </div>
         ) : null}
-        {scheduleLoading ? (
-          <p className="text-sm text-navy/50">Loading schedule…</p>
-        ) : null}
-
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20.5rem]">
           <section className="rounded-2xl border border-[#E8EEF5] bg-white p-4 shadow-sm sm:p-5">
             <div className="flex items-center justify-between gap-3">
@@ -610,6 +607,14 @@ export function CaregiverScheduleView() {
                 }
 
                 const dateKey = formatScheduleDateKey(date);
+                if (scheduleLoading) {
+                  return (
+                    <Skeleton
+                      key={dateKey}
+                      className="min-h-20 rounded-xl sm:min-h-[5.5rem]"
+                    />
+                  );
+                }
                 const isToday = dateKey === today;
                 const day = dayMap.get(dateKey);
                 const covering =
@@ -754,8 +759,16 @@ export function CaregiverScheduleView() {
                 </div>
               ) : null}
 
-              <ul className="mt-3 space-y-2">
-                {weeklyVisitRows.map((row) => (
+              <ul className="mt-3 space-y-2" aria-busy={scheduleLoading}>
+                {scheduleLoading
+                  ? WEEKDAYS.map((day) => (
+                      <li key={day} className="flex items-center justify-between gap-3">
+                        <Skeleton className="h-4 w-10" />
+                        <Skeleton className="h-4 w-32" />
+                      </li>
+                    ))
+                  : null}
+                {!scheduleLoading && weeklyVisitRows.map((row) => (
                   <li
                     key={row.day}
                     className="flex items-start justify-between gap-3 text-sm"
@@ -780,6 +793,16 @@ export function CaregiverScheduleView() {
 
             <section className="rounded-2xl border border-[#E8EEF5] bg-white p-4 shadow-sm sm:p-5">
               <h3 className="text-sm font-bold text-navy">Booking preferences</h3>
+              {scheduleLoading ? (
+                <div className="mt-3 space-y-4" aria-busy="true">
+                  {Array.from({ length: 4 }).map((_, index) => (
+                    <div key={index} className="space-y-2">
+                      <Skeleton className="h-3 w-20" />
+                      <Skeleton className="h-4 w-40 max-w-full" />
+                    </div>
+                  ))}
+                </div>
+              ) : (
               <dl className="mt-3 space-y-3 text-sm">
                 <div>
                   <dt className="text-xs font-semibold uppercase tracking-wide text-navy/40">
@@ -810,6 +833,7 @@ export function CaregiverScheduleView() {
                   </dd>
                 </div>
               </dl>
+              )}
             </section>
 
             <section className="rounded-2xl border border-[#E8EEF5] bg-white p-4 shadow-sm sm:p-5">
@@ -826,7 +850,21 @@ export function CaregiverScheduleView() {
               </div>
 
               <ul className="mt-3 space-y-2.5">
-                {timeOff.length === 0 ? (
+                {scheduleLoading ? (
+                  Array.from({ length: 2 }).map((_, index) => (
+                    <li
+                      key={index}
+                      className="flex items-start gap-2.5 rounded-xl bg-[#F8FAFC] px-3 py-2.5"
+                      aria-busy="true"
+                    >
+                      <Skeleton className="size-4 shrink-0 rounded" />
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <Skeleton className="h-3.5 w-28" />
+                        <Skeleton className="h-3 w-36" />
+                      </div>
+                    </li>
+                  ))
+                ) : timeOff.length === 0 ? (
                   <li className="text-sm text-navy/45">No time off scheduled.</li>
                 ) : (
                   timeOff.map((entry) => (

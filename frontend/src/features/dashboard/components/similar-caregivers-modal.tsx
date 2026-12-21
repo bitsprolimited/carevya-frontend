@@ -11,6 +11,7 @@ import {
   similarCaregiversTotalPages,
 } from "@/features/bookings/lib/map-similar-caregivers";
 import { CaregiverCard } from "@/features/dashboard/components/caregiver-card";
+import { CaregiverCardSkeleton } from "@/features/dashboard/components/dashboard-skeleton";
 import type { Caregiver } from "@/features/dashboard/types";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -99,7 +100,18 @@ export function SimilarCaregiversModal({
         </div>
 
         {loading ? (
-          <p className="mt-6 text-sm text-navy/50">Finding similar caregivers…</p>
+          <div
+            className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            role="status"
+            aria-live="polite"
+            aria-busy="true"
+            aria-label="Finding similar caregivers"
+          >
+            <span className="sr-only">Finding similar caregivers…</span>
+            {Array.from({ length: 6 }).map((_, index) => (
+              <CaregiverCardSkeleton key={index} />
+            ))}
+          </div>
         ) : error ? (
           <div className="mt-6 space-y-4">
             <p className="text-sm text-danger" role="alert">

@@ -4,6 +4,7 @@ import { ArrowRight, Eye, EyeOff, LockKeyhole } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState, type FormEvent } from "react";
+import { AuthPageSkeleton } from "@/components/shared/page-skeleton";
 import { Button } from "@/components/ui/button";
 import { resetPasswordWithOtp } from "@/features/auth/services/auth-service";
 
@@ -172,7 +173,7 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<AuthPageSkeleton />}>
       <ResetPasswordForm />
     </Suspense>
   );

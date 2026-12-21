@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
+import { CaregiverTableRowsSkeleton } from "@/features/caregiver-dashboard/components/caregiver-skeleton";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
 import { DeclineRequestModal } from "@/features/caregiver-dashboard/components/decline-request-modal";
 import { ProposeRequestTimeModal } from "@/features/caregiver-dashboard/components/propose-request-time-modal";
@@ -306,14 +307,7 @@ export function CaregiverRequestsView() {
               </thead>
               <tbody>
                 {loading ? (
-                  <tr>
-                    <td
-                      colSpan={7}
-                      className="px-5 py-12 text-center text-sm text-navy/50"
-                    >
-                      Loading requests…
-                    </td>
-                  </tr>
+                  <CaregiverTableRowsSkeleton columns={7} rows={6} />
                 ) : pageItems.length === 0 ? (
                   <tr>
                     <td

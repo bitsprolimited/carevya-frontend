@@ -15,6 +15,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { SafeImage } from "@/components/ui/safe-image";
 import { CareseekerShell } from "@/features/dashboard/components/careseeker-shell";
+import { ProfileContentSkeleton } from "@/features/dashboard/components/dashboard-skeleton";
 import { CareseekerTopbar } from "@/features/dashboard/components/careseeker-topbar";
 import { fetchCaregiverProfile } from "@/features/dashboard/data/caregiver-profiles";
 import { saveCaregiver, unsaveCaregiver } from "@/features/caregivers/services/caregivers-service";
@@ -147,9 +148,7 @@ export function CaregiverProfileView({ caregiverId }: { caregiverId: string }) {
   if (loading) {
     return (
       <CareseekerShell>
-        <div className="flex flex-1 items-center justify-center px-6 py-16 text-sm text-navy/55">
-          Loading profile…
-        </div>
+        <ProfileContentSkeleton />
       </CareseekerShell>
     );
   }

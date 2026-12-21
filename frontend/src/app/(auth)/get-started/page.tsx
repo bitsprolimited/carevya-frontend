@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { AuthPageSkeleton } from "@/components/shared/page-skeleton";
 import { GetStartedView } from "@/features/auth/components/get-started-view";
 
 export const metadata: Metadata = {
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function GetStartedPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<AuthPageSkeleton />}>
       <GetStartedView />
     </Suspense>
   );

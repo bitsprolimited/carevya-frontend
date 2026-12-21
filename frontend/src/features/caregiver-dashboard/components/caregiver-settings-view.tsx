@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Toggle } from "@/components/ui/toggle";
 import { DeleteCaregiverAccountModal } from "@/features/caregiver-dashboard/components/delete-caregiver-account-modal";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
@@ -161,10 +162,6 @@ export function CaregiverSettingsView() {
           showSearch={false}
         />
 
-        {loading ? (
-          <p className="mt-6 text-sm text-navy/50">Loading settings…</p>
-        ) : null}
-
         <section className="mt-6 rounded-2xl border border-[#E8EEF5] bg-white p-5 shadow-sm">
           <h2 className="text-base font-bold text-navy">Notification settings</h2>
           <p className="mt-1 text-sm text-navy/55">
@@ -184,7 +181,27 @@ export function CaregiverSettingsView() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
+                {loading
+                  ? ROW_META.map((row) => (
+                      <tr
+                        key={row.id}
+                        className="border-b border-[#E8EEF5] last:border-b-0"
+                        aria-busy="true"
+                      >
+                        <td className="py-3.5 pr-4">
+                          <Skeleton className="h-4 w-36" />
+                        </td>
+                        {(["inApp", "email", "sms"] as const).map((channel) => (
+                          <td key={channel} className="px-3 py-3.5">
+                            <div className="flex justify-center">
+                              <Skeleton className="h-6 w-11 rounded-full" />
+                            </div>
+                          </td>
+                        ))}
+                      </tr>
+                    ))
+                  : null}
+                {!loading && rows.map((row) => (
                   <tr
                     key={row.id}
                     className="border-b border-[#E8EEF5] last:border-b-0"
@@ -216,6 +233,15 @@ export function CaregiverSettingsView() {
           <h2 className="text-base font-bold text-navy">Privacy &amp; data</h2>
           <div className="mt-4 space-y-4">
             <div className="rounded-2xl border border-[#E8EEF5] px-4 py-3">
+              {loading ? (
+                <div className="flex items-center justify-between gap-4" aria-busy="true">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <Skeleton className="h-4 w-72 max-w-full" />
+                    <Skeleton className="h-3 w-56 max-w-full" />
+                  </div>
+                  <Skeleton className="h-6 w-11 shrink-0 rounded-full" />
+                </div>
+              ) : (
               <Toggle
                 checked={shareAfterRequest}
                 onChange={(next) => {
@@ -240,6 +266,7 @@ export function CaregiverSettingsView() {
                 label="Share health details only after I send a request"
                 description="Careseekers won’t see private notes until a request is accepted."
               />
+              )}
             </div>
 
             <div className="flex flex-col gap-3 rounded-2xl border border-[#E8EEF5] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">

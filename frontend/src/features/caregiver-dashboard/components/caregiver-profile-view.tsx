@@ -12,6 +12,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
+import { CaregiverProfileSkeleton } from "@/features/caregiver-dashboard/components/caregiver-skeleton";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
 import { EditCaregiverProfileModal } from "@/features/caregiver-dashboard/components/edit-caregiver-profile-modal";
 import { formatProfileNaira } from "@/features/caregiver-dashboard/data/mock-profile";
@@ -129,11 +130,15 @@ export function CaregiverProfileView() {
     };
   }, []);
 
-  if (loading || !profile) {
+  if (loading) {
+    return <CaregiverProfileSkeleton />;
+  }
+
+  if (!profile) {
     return (
       <CaregiverShell>
         <div className="flex flex-1 items-center justify-center p-8 text-sm text-navy/50">
-          {error ?? (loading ? "Loading profile…" : "Profile unavailable.")}
+          {error ?? "Profile unavailable."}
         </div>
       </CaregiverShell>
     );

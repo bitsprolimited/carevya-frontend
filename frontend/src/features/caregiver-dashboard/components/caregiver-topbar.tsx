@@ -3,6 +3,7 @@
 import { Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { CaregiverAccountControls } from "@/features/caregiver-dashboard/components/caregiver-account-controls";
 import {
   mapCaregiverSearchHits,
@@ -131,7 +132,20 @@ export function CaregiverTopbar({
                 className="absolute z-30 mt-2 max-h-80 w-full overflow-y-auto rounded-2xl border border-[#E8EEF5] bg-white py-2 shadow-lg"
               >
                 {loading && resultQuery !== trimmed ? (
-                  <p className="px-4 py-3 text-sm text-navy/50">Searching…</p>
+                  <div
+                    className="space-y-3 px-4 py-3"
+                    role="status"
+                    aria-busy="true"
+                    aria-label="Searching"
+                  >
+                    <Skeleton className="h-2.5 w-16" />
+                    {Array.from({ length: 3 }).map((_, index) => (
+                      <div key={index} className="space-y-1.5">
+                        <Skeleton className="h-3.5 w-44 max-w-full" />
+                        <Skeleton className="h-3 w-28" />
+                      </div>
+                    ))}
+                  </div>
                 ) : grouped.length === 0 ? (
                   <p className="px-4 py-3 text-sm text-navy/50">
                     No matching requests, careseekers or bookings.
