@@ -1,4 +1,4 @@
-import { backendFetch } from "@/lib/backend-api";
+import { backendDownload, backendFetch } from "@/lib/backend-api";
 import type {
   LooseRecord,
   WithdrawalDetailData,
@@ -36,8 +36,10 @@ export function declineAdminWithdrawal(id: string, body?: LooseRecord) {
   );
 }
 
-export function exportAdminTransactions(
-  query?: Record<string, string | number | boolean | null | undefined>,
-) {
-  return backendFetch<unknown>("/admin/transactions/export", { query });
+export function exportAdminTransactions(query: {
+  type: "withdrawals" | "earnings";
+  from?: string;
+  to?: string;
+}) {
+  return backendDownload("/admin/transactions/export", { query });
 }

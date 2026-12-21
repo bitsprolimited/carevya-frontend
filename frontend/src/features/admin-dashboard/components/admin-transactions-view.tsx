@@ -45,6 +45,7 @@ import { asArray, asRecord } from "@/features/admin-dashboard/services/admin-map
 import {
   approveAdminWithdrawal,
   declineAdminWithdrawal,
+  exportAdminTransactions,
   getAdminWithdrawal,
   getAdminWithdrawals,
 } from "@/features/admin-dashboard/services/admin-transactions-service";
@@ -134,9 +135,35 @@ function StatusPill({
   );
 }
 
+function toIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function periodToDateRange(period: string): { from?: string; to?: string } {
+  const now = new Date();
+  if (period === "this_month") {
+    const start = new Date(now.getFullYear(), now.getMonth(), 1);
+    return { from: toIsoDate(start), to: toIsoDate(now) };
+  }
+  if (period === "last_month") {
+    const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const end = new Date(now.getFullYear(), now.getMonth(), 0);
+    return { from: toIsoDate(start), to: toIsoDate(end) };
+  }
+  if (period === "this_year") {
+    const start = new Date(now.getFullYear(), 0, 1);
+    return { from: toIsoDate(start), to: toIsoDate(now) };
+  }
+  return {};
+}
+
 export function AdminTransactionsView() {
   const [tab, setTab] = useState<TabId>("payments");
   const [period, setPeriod] = useState("this_month");
+  const [exporting, setExporting] = useState(false);
   const [globalQuery, setGlobalQuery] = useState("");
   const [tableQuery, setTableQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -280,6 +307,33 @@ export function AdminTransactionsView() {
     });
   }, [refunds, tableQuery, globalQuery, statusFilter, period]);
 
+  async function handleDownloadStatement() {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const exportType = tab === "withdrawals" ? "withdrawals" : "earnings";
+      const { from, to } = periodToDateRange(period);
+      const { blob, filename } = await exportAdminTransactions({
+        type: exportType,
+        from,
+        to,
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename || `carevya-${exportType}-statement.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      appToast.success("Statement downloaded");
+    } catch (err) {
+      appToast.error(errorText(err));
+    } finally {
+      setExporting(false);
+    }
+  }
+
   function changeTab(next: TabId) {
     setTab(next);
     setTableQuery("");
@@ -339,9 +393,14 @@ export function AdminTransactionsView() {
               aria-hidden
             />
           </label>
-          <Button variant="secondary" className="rounded-full">
+          <Button
+            variant="secondary"
+            className="rounded-full"
+            disabled={exporting}
+            onClick={() => void handleDownloadStatement()}
+          >
             <Download className="size-4" aria-hidden />
-            Download statement
+            {exporting ? "Downloading..." : "Download statement"}
           </Button>
         </div>
 
