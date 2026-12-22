@@ -158,7 +158,7 @@ export function CaregiverSettingsView() {
       <div className="flex min-h-0 flex-1 flex-col px-4 py-5 sm:px-6 lg:px-8">
         <CaregiverTopbar
           title="Settings"
-          subtitle="Manage notifications, appearance and your account."
+          subtitle="Manage notifications, privacy and your account."
           showSearch={false}
         />
 
@@ -263,8 +263,8 @@ export function CaregiverSettingsView() {
                     ),
                   );
                 }}
-                label="Share health details only after I send a request"
-                description="Careseekers won’t see private notes until a request is accepted."
+                label="Share my personal details only after I accept a request"
+                description="Careseekers won’t see your private details until you accept their request."
               />
               )}
             </div>

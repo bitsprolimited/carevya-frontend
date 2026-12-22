@@ -12,6 +12,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CaregiverNotificationsDropdown } from "@/features/caregiver-dashboard/components/caregiver-notifications-dropdown";
+import { useCaregiverAccessStore } from "@/features/caregiver-dashboard/hooks/use-caregiver-access-store";
 import { useCaregiverNotificationsStore } from "@/features/caregiver-dashboard/hooks/use-caregiver-notifications-store";
 import { useCaregiverOnboardingStore } from "@/features/caregiver-onboarding/hooks/use-caregiver-onboarding-store";
 import { LogoutConfirmModal } from "@/features/dashboard/components/logout-confirm-modal";
@@ -50,10 +51,14 @@ export function CaregiverAccountControls({
     (state) => state.items.filter((item) => item.unread).length,
   );
 
+  const canLoadNotifications = useCaregiverAccessStore(
+    (state) => state.status === "ready" && state.approved,
+  );
+
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || !canLoadNotifications) return;
     void loadNotifications();
-  }, [hydrated, loadNotifications]);
+  }, [hydrated, canLoadNotifications, loadNotifications]);
 
   useEffect(() => {
     if (!userMenuOpen) return;

@@ -118,11 +118,11 @@ export function CaregiverTopbar({
                 onFocus={() => {
                   if (query.trim().length >= 2) setOpen(true);
                 }}
-                placeholder="Search requests, careseekers or bookings."
+                placeholder="Search requests, careseekers, bookings"
                 aria-autocomplete="list"
                 aria-controls={listId}
                 aria-expanded={panelOpen}
-                className="min-w-0 flex-1 bg-transparent px-3 text-sm text-navy outline-none placeholder:text-navy/40"
+                className="min-w-0 flex-1 truncate bg-transparent px-3 text-sm text-navy outline-none placeholder:text-navy/40"
               />
             </div>
             {panelOpen ? (

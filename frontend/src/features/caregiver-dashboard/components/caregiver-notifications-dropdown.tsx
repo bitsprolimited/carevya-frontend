@@ -102,7 +102,7 @@ export function CaregiverNotificationsDropdown({
       id={menuId}
       role="dialog"
       aria-label="Notifications"
-      className="absolute top-full right-0 z-40 mt-2 w-[min(100vw-2rem,22rem)] overflow-hidden rounded-2xl border border-[#E8EEF5] bg-white shadow-xl"
+      className="fixed inset-x-4 top-16 z-40 overflow-hidden sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-[22rem] rounded-2xl border border-[#E8EEF5] bg-white shadow-xl"
     >
       <div className="flex items-center justify-between gap-3 border-b border-[#E8EEF5] px-4 py-3">
         <p className="text-sm font-bold text-navy">Notifications</p>
