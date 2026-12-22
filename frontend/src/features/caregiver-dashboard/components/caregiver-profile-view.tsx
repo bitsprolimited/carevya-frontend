@@ -12,6 +12,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
+import { CaregiverProfileSkeleton } from "@/features/caregiver-dashboard/components/caregiver-skeleton";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
 import { EditCaregiverProfileModal } from "@/features/caregiver-dashboard/components/edit-caregiver-profile-modal";
 import { formatProfileNaira } from "@/features/caregiver-dashboard/data/mock-profile";
@@ -129,11 +130,37 @@ export function CaregiverProfileView() {
     };
   }, []);
 
-  if (loading || !profile) {
+  if (loading) {
+    return <CaregiverProfileSkeleton />;
+  }
+
+  if (!profile) {
     return (
       <CaregiverShell>
-        <div className="flex flex-1 items-center justify-center p-8 text-sm text-navy/50">
-          {error ?? (loading ? "Loading profile…" : "Profile unavailable.")}
+        <div className="flex flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
+          <CaregiverTopbar
+            title="Profile"
+            subtitle="Your caregiver profile"
+            showSearch={false}
+          />
+          <section className="mx-auto w-full max-w-lg rounded-2xl border border-[#E8EEF5] bg-white p-6 text-center shadow-sm">
+            <h2 className="text-lg font-bold text-navy">
+              We couldn&apos;t load your profile
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-navy/60">
+              Please refresh the page. If this keeps happening, contact support
+              and we&apos;ll sort it out.
+            </p>
+            {error ? (
+              <p className="mt-2 text-xs text-navy/40">{error}</p>
+            ) : null}
+            <Link
+              href="/caregiver/help"
+              className="mt-5 inline-flex h-11 items-center justify-center rounded-full bg-brand-blue px-6 text-sm font-semibold text-white hover:bg-brand-blue-hover"
+            >
+              Contact support
+            </Link>
+          </section>
         </div>
       </CaregiverShell>
     );

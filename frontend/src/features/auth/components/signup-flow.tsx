@@ -166,7 +166,13 @@ export function SignupFlow({
     event.preventDefault();
     const nextErrors: typeof fieldErrors = {};
 
-    if (!fullName.trim() || !email.trim() || !phone.trim() || !password) {
+    if (
+      !fullName.trim() ||
+      !email.trim() ||
+      !phone.trim() ||
+      !password ||
+      !confirmPassword
+    ) {
       nextErrors.form = "Please complete all fields.";
     }
 
@@ -179,7 +185,7 @@ export function SignupFlow({
         "Your password doesn't meet all the requirements below.";
     }
 
-    if (!confirmPassword || password !== confirmPassword) {
+    if (confirmPassword && password !== confirmPassword) {
       nextErrors.confirmPassword = "Passwords don't match";
     }
 
@@ -380,8 +386,9 @@ export function SignupFlow({
             </h1>
 
             <p className="mx-auto mt-2 max-w-xs text-sm text-navy/70">
-              Sign up as a family to find verified, compassionate
-              caregivers for your family.
+              {isCaregiver
+                ? "Sign up as a Caregiver to connect with families seeking trusted, compassionate care."
+                : "Sign up as a family to find verified, compassionate caregivers for your family."}
             </p>
           </div>
 
@@ -394,7 +401,7 @@ export function SignupFlow({
           <form onSubmit={handleSignup} noValidate className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="signup-name" className="text-xs font-medium text-navy">
-                Full name
+                Full name <span className="text-danger" aria-hidden>*</span>
               </label>
 
               <div className={inputWrapperClass(false, signupInputBase)}>
@@ -402,6 +409,7 @@ export function SignupFlow({
                 <input
                   id="signup-name"
                   autoComplete="name"
+                  required
                   value={fullName}
                   onChange={(event) => {
                     setFullName(event.target.value);
@@ -415,7 +423,7 @@ export function SignupFlow({
 
             <div className="space-y-1.5">
               <label htmlFor="signup-email" className="text-xs font-medium text-navy">
-                Email address
+                Email address <span className="text-danger" aria-hidden>*</span>
               </label>
 
               <div
@@ -429,6 +437,7 @@ export function SignupFlow({
                   id="signup-email"
                   type="email"
                   autoComplete="email"
+                  required
                   value={email}
                   onChange={(event) => {
                     setEmail(event.target.value);
@@ -446,7 +455,7 @@ export function SignupFlow({
 
             <div className="space-y-1.5">
               <label htmlFor="signup-phone" className="text-xs font-medium text-navy">
-                Phone number
+                Phone number <span className="text-danger" aria-hidden>*</span>
               </label>
 
               <div className={inputWrapperClass(false, signupInputBase)}>
@@ -455,6 +464,7 @@ export function SignupFlow({
                   id="signup-phone"
                   type="tel"
                   autoComplete="tel"
+                  required
                   value={phone}
                   onChange={(event) => {
                     setPhone(event.target.value);
@@ -468,7 +478,7 @@ export function SignupFlow({
 
             <div className="space-y-1.5">
               <label htmlFor="signup-password" className="text-xs font-medium text-navy">
-                Create password
+                Create password <span className="text-danger" aria-hidden>*</span>
               </label>
 
               <div
@@ -483,6 +493,7 @@ export function SignupFlow({
                   id="signup-password"
                   type={showPassword ? "text" : "password"}
                   autoComplete="new-password"
+                  required
                   value={password}
                   onChange={(event) => {
                     setPassword(event.target.value);
@@ -539,7 +550,7 @@ export function SignupFlow({
                 htmlFor="signup-confirm-password"
                 className="text-xs font-medium text-navy"
               >
-                Confirm password
+                Confirm password <span className="text-danger" aria-hidden>*</span>
               </label>
               <div
                 className={inputWrapperClass(
@@ -552,6 +563,7 @@ export function SignupFlow({
                   id="signup-confirm-password"
                   type={showConfirmPassword ? "text" : "password"}
                   autoComplete="new-password"
+                  required
                   value={confirmPassword}
                   onChange={(event) => {
                     setConfirmPassword(event.target.value);

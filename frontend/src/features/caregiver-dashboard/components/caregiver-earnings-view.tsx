@@ -11,8 +11,10 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { AddPayoutAccountModal } from "@/features/caregiver-dashboard/components/add-payout-account-modal";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
+import { CaregiverTableRowsSkeleton } from "@/features/caregiver-dashboard/components/caregiver-skeleton";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
 import { VerifyPayoutOtpModal } from "@/features/caregiver-dashboard/components/verify-payout-otp-modal";
 import { WithdrawEarningsModal } from "@/features/caregiver-dashboard/components/withdraw-earnings-modal";
@@ -397,9 +399,13 @@ export function CaregiverEarningsView({
                     <p className="text-sm font-medium text-navy/60">
                       {card.label}
                     </p>
-                    <p className="mt-2 text-2xl font-bold tracking-tight text-navy">
-                      {formatNaira(card.value)}
-                    </p>
+                    {loading ? (
+                      <Skeleton className="mt-3 h-7 w-28 bg-white/80" />
+                    ) : (
+                      <p className="mt-2 text-2xl font-bold tracking-tight text-navy">
+                        {formatNaira(card.value)}
+                      </p>
+                    )}
                   </div>
                   <span
                     className={cn(
@@ -438,14 +444,11 @@ export function CaregiverEarningsView({
                 </thead>
                 <tbody>
                   {loading ? (
-                    <tr>
-                      <td
-                        colSpan={6}
-                        className="px-5 py-10 text-center text-sm text-navy/50"
-                      >
-                        Loading earnings…
-                      </td>
-                    </tr>
+                    <CaregiverTableRowsSkeleton
+                      columns={6}
+                      rows={5}
+                      withAvatar={false}
+                    />
                   ) : null}
                   {rows.map((row) => {
                     const status = STATUS_STYLES[row.status];

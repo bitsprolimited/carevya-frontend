@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { CancelCaregiverBookingModal } from "@/features/caregiver-dashboard/components/cancel-caregiver-booking-modal";
 import { CaregiverReportIssueModal } from "@/features/caregiver-dashboard/components/caregiver-report-issue-modal";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
+import { CaregiverPageSkeleton } from "@/features/caregiver-dashboard/components/caregiver-skeleton";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
 import { CheckInModal } from "@/features/caregiver-dashboard/components/check-in-modal";
 import { displayTimeToCheckInApi } from "@/features/caregiver-dashboard/lib/map-caregiver-bookings";
@@ -52,6 +53,7 @@ export function CaregiverBookingDetailsView({
   const completeBooking = useCaregiverBookingsStore((state) => state.complete);
   const cancelBooking = useCaregiverBookingsStore((state) => state.cancel);
   const detailLoading = useCaregiverBookingsStore((state) => state.loading);
+  const listLoaded = useCaregiverBookingsStore((state) => state.loaded);
 
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
@@ -67,14 +69,8 @@ export function CaregiverBookingDetailsView({
     if (bookingId) void loadDetail(bookingId);
   }, [bookingId, loadDetail]);
 
-  if (!booking && detailLoading) {
-    return (
-      <CaregiverShell>
-        <div className="flex flex-1 items-center justify-center p-8 text-sm text-navy/50">
-          Loading booking…
-        </div>
-      </CaregiverShell>
-    );
+  if (!booking && (detailLoading || !listLoaded)) {
+    return <CaregiverPageSkeleton />;
   }
 
   if (!booking) {

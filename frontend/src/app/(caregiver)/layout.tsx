@@ -1,3 +1,5 @@
+import { CaregiverAuthGate } from "@/features/caregiver-dashboard/components/caregiver-auth-gate";
+
 export const revalidate = 60;
 
 export default function CaregiverLayout({
@@ -5,5 +7,5 @@ export default function CaregiverLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  return <>{children}</>;
+  return <CaregiverAuthGate>{children}</CaregiverAuthGate>;
 }

@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { CaregiverShell } from "@/features/caregiver-dashboard/components/caregiver-shell";
+import { CaregiverTableRowsSkeleton } from "@/features/caregiver-dashboard/components/caregiver-skeleton";
 import { CaregiverTopbar } from "@/features/caregiver-dashboard/components/caregiver-topbar";
 import type { CaregiverBookingListStatus } from "@/features/caregiver-dashboard/data/mock-bookings";
 import { useCaregiverBookingsStore } from "@/features/caregiver-dashboard/hooks/use-caregiver-bookings-store";
@@ -179,14 +180,7 @@ export function CaregiverBookingsView() {
               </thead>
               <tbody>
                 {loading && rows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-5 py-12 text-center text-sm text-navy/50"
-                    >
-                      Loading bookings…
-                    </td>
-                  </tr>
+                  <CaregiverTableRowsSkeleton columns={6} rows={6} />
                 ) : null}
                 {rows.map((booking) => (
                   <tr

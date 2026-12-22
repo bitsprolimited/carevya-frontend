@@ -38,7 +38,7 @@ function CardSkeleton({ rows = 4 }: { rows?: number }) {
   );
 }
 
-function CaregiverCardSkeleton() {
+export function CaregiverCardSkeleton() {
   return (
     <div className="rounded-2xl border border-[#E8EEF5] bg-white p-4 shadow-sm">
       <div className="flex items-start gap-3">

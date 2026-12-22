@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useCaregiverNotificationsStore } from "@/features/caregiver-dashboard/hooks/use-caregiver-notifications-store";
 import type { CaregiverNotification } from "@/features/caregiver-dashboard/types/notifications";
 import { cn } from "@/lib/utils";
@@ -101,7 +102,7 @@ export function CaregiverNotificationsDropdown({
       id={menuId}
       role="dialog"
       aria-label="Notifications"
-      className="absolute top-full right-0 z-40 mt-2 w-[min(100vw-2rem,22rem)] overflow-hidden rounded-2xl border border-[#E8EEF5] bg-white shadow-xl"
+      className="fixed inset-x-4 top-16 z-40 overflow-hidden sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-[22rem] rounded-2xl border border-[#E8EEF5] bg-white shadow-xl"
     >
       <div className="flex items-center justify-between gap-3 border-b border-[#E8EEF5] px-4 py-3">
         <p className="text-sm font-bold text-navy">Notifications</p>
@@ -117,9 +118,21 @@ export function CaregiverNotificationsDropdown({
 
       <ul className="max-h-[22rem] overflow-y-auto py-1">
         {loading && items.length === 0 ? (
-          <li className="px-4 py-8 text-center text-sm text-navy/50">
-            Loading notifications…
-          </li>
+          Array.from({ length: 4 }).map((_, index) => (
+            <li
+              key={index}
+              className="flex items-start gap-3 px-4 py-3"
+              aria-busy={index === 0 ? true : undefined}
+              aria-label={index === 0 ? "Loading notifications" : undefined}
+            >
+              <Skeleton className="size-9 shrink-0 rounded-full" />
+              <div className="min-w-0 flex-1 space-y-2">
+                <Skeleton className="h-3.5 w-40 max-w-full" />
+                <Skeleton className="h-3 w-56 max-w-full" />
+                <Skeleton className="h-2.5 w-16" />
+              </div>
+            </li>
+          ))
         ) : items.length === 0 ? (
           <li className="px-4 py-8 text-center text-sm text-navy/50">
             No notifications yet.

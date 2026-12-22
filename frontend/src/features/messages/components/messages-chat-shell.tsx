@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChatThreadMenu } from "@/features/dashboard/components/chat-thread-menu";
 import { MessagesEmptyState } from "@/features/dashboard/components/messages-empty-state";
 import type { MessageThread } from "@/features/dashboard/types/messages";
+import { MessagesSkeleton } from "@/features/messages/components/messages-skeleton";
 import {
   attachMessagesToThread,
   mapThreadListItem,
@@ -338,9 +339,7 @@ export function MessagesChatShell({
       ) : null}
 
       {loading ? (
-        <div className="mt-6 flex min-h-[28rem] flex-1 items-center justify-center rounded-2xl border border-[#E8EEF5] bg-white text-sm text-navy/55 shadow-sm">
-          Loading messages…
-        </div>
+        <MessagesSkeleton className="mt-6" />
       ) : threads.length === 0 ? (
         <div className="mt-6 flex min-h-[28rem] flex-1 rounded-2xl border border-[#E8EEF5] bg-white shadow-sm">
           {emptyState ?? <MessagesEmptyState />}
