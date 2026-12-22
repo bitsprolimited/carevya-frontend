@@ -380,8 +380,9 @@ export function SignupFlow({
             </h1>
 
             <p className="mx-auto mt-2 max-w-xs text-sm text-navy/70">
-              Sign up as a family to find verified, compassionate
-              caregivers for your family.
+              {isCaregiver
+                ? "Sign up as a Caregiver to connect with families seeking trusted, compassionate care."
+                : "Sign up as a family to find verified, compassionate caregivers for your family."}
             </p>
           </div>
 
