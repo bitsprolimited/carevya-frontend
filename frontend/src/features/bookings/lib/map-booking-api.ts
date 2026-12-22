@@ -48,6 +48,116 @@ const ARRANGEMENT_LABELS: Record<string, string> = {
   weekends_only: "Weekends only",
 };
 
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})/;
+
+/** "2026-12-23" or "2026-12-23T00:00:00.000Z" → "Wed 23 Dec"; other strings pass through. */
+function formatDateLabel(value: string): string {
+  const match = ISO_DATE.exec(value);
+  if (!match) return value;
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
+function isoDay(value: string): string {
+  return ISO_DATE.exec(value)?.[0] ?? value;
+}
+
+function joinDateTime(date: string, start: string, end = ""): string {
+  const time = [start, end].filter(Boolean).join(" – ");
+  return [date ? formatDateLabel(date) : "", time].filter(Boolean).join(" · ");
+}
+
+/** Statuses the backend may use while a caregiver's new time awaits the family. */
+const PROPOSAL_STATUSES = new Set([
+  "time_proposed",
+  "proposed",
+  "new_time_proposed",
+  "awaiting_careseeker",
+  "awaiting_family",
+  "pending_careseeker",
+]);
+
+const PROPOSAL_KEYS = [
+  "timeProposal",
+  "time_proposal",
+  "proposal",
+  "pendingProposal",
+  "newTimeProposal",
+  "counterProposal",
+  "caregiverProposal",
+  "proposedTime",
+] as const;
+
+type ProposalFields = {
+  date: string;
+  startTime: string;
+  endTime: string;
+  message: string;
+  labels: Record<string, unknown> | null;
+};
+
+function readProposal(
+  raw: Record<string, unknown>,
+  original: { date: string; startTime: string },
+): ProposalFields | null {
+  for (const key of PROPOSAL_KEYS) {
+    const nested = record(raw[key]);
+    if (!nested) continue;
+    return {
+      date: str(nested.proposedDate ?? nested.date ?? nested.startDate, ""),
+      startTime: str(
+        nested.proposedStartTime ?? nested.startTime ?? nested.time,
+        "",
+      ),
+      endTime: str(nested.proposedEndTime ?? nested.endTime, ""),
+      message: str(
+        nested.message ?? nested.note ?? nested.proposalMessage,
+        "",
+      ),
+      labels: nested,
+    };
+  }
+
+  const date = str(raw.proposedDate ?? raw.proposed_date, "");
+  const startTime = str(
+    raw.proposedStartTime ?? raw.proposed_start_time,
+    "",
+  );
+  const endTime = str(raw.proposedEndTime ?? raw.proposed_end_time, "");
+  const message = str(
+    raw.proposalMessage ??
+      raw.proposedMessage ??
+      raw.proposeTimeMessage ??
+      raw.proposal_message,
+    "",
+  );
+  const permissions = record(raw.permissions);
+  const statusFlag = PROPOSAL_STATUSES.has(
+    str(raw.status ?? raw.bookingStatus, "").toLowerCase(),
+  );
+  const permissionFlag = Boolean(
+    permissions?.canAcceptTime ??
+      permissions?.canAcceptNewTime ??
+      permissions?.canAcceptProposedTime,
+  );
+  // A flat proposedDate can just echo the family's requested date, so only count it when it differs.
+  const differs =
+    (date && isoDay(date) !== isoDay(original.date)) ||
+    (startTime && startTime !== original.startTime);
+
+  if (!statusFlag && !permissionFlag && !differs) return null;
+  if (!date && !startTime && !statusFlag && !permissionFlag) return null;
+  return { date, startTime, endTime, message, labels: null };
+}
+
 function mapStatus(raw: unknown): BookingStatus {
   const value = str(raw, "pending").toLowerCase();
   if (value === "accepted" || value === "confirmed" || value === "declined") {
@@ -168,9 +278,10 @@ export function mapApiBooking(
       : "As agreed");
   const startDate = str(raw.startDate ?? raw.start_date, "");
   const startTime = str(raw.startTime ?? raw.start_time, "");
+  const endTime = str(raw.endTime ?? raw.end_time, "");
   const dateTimeLabel =
     str(raw.dateTimeLabel, "") ||
-    [startDate, startTime].filter(Boolean).join(" · ") ||
+    joinDateTime(startDate, startTime) ||
     "Date TBC";
   const careStartsLabel =
     str(raw.careStartsLabel ?? raw.careStarts, "") || dateTimeLabel;
@@ -218,7 +329,9 @@ export function mapApiBooking(
     recipientRelationship: recipient.relationship,
     scheduleLabel,
     datesLabel: str(raw.datesLabel, "") || dateTimeLabel,
-    datesShortLabel: str(raw.datesShortLabel, "") || startDate || dateTimeLabel,
+    datesShortLabel:
+      str(raw.datesShortLabel, "") ||
+      (startDate ? formatDateLabel(startDate) : dateTimeLabel),
     durationLabel: str(raw.durationLabel, scheduleLabel),
     locationLabel: str(raw.locationLabel ?? raw.area, "As agreed"),
     agreedPriceLabel: agreedKobo
@@ -241,32 +354,30 @@ export function mapApiBooking(
     listedPriceKobo: listedKobo || undefined,
   };
 
-  const timeProposalRaw = record(raw.timeProposal) ?? record(raw.time_proposal);
-  if (timeProposalRaw) {
+  const proposal =
+    status === "pending"
+      ? readProposal(raw, { date: startDate, startTime })
+      : null;
+  if (proposal) {
+    const labels = proposal.labels ?? {};
+    const suggested =
+      joinDateTime(proposal.date, proposal.startTime, proposal.endTime) ||
+      "New time in chat";
     booking.timeProposal = {
-      askedLabel: str(timeProposalRaw.askedLabel, booking.dateTimeLabel),
-      askedRange: str(timeProposalRaw.askedRange, booking.dateTimeLabel),
+      askedLabel: str(labels.askedLabel, "You asked for"),
+      askedRange: str(
+        labels.askedRange,
+        joinDateTime(startDate, startTime, endTime) || dateTimeLabel,
+      ),
       suggestedBy: str(
-        timeProposalRaw.suggestedBy,
-        booking.caregiverFirstName,
+        labels.suggestedBy,
+        `${booking.caregiverFirstName} suggests`,
       ),
-      suggestedLabel: str(
-        timeProposalRaw.suggestedLabel,
-        "Suggested time",
-      ),
-      suggestedRange: str(
-        timeProposalRaw.suggestedRange,
-        booking.dateTimeLabel,
-      ),
-      message: str(timeProposalRaw.message, ""),
-      messageAuthor: str(
-        timeProposalRaw.messageAuthor,
-        booking.caregiverFirstName,
-      ),
-      messageAvatarUrl: str(
-        timeProposalRaw.messageAvatarUrl,
-        caregiver.photoUrl,
-      ),
+      suggestedLabel: str(labels.suggestedLabel, "Suggested time"),
+      suggestedRange: str(labels.suggestedRange, suggested),
+      message: proposal.message,
+      messageAuthor: str(labels.messageAuthor, booking.caregiverFirstName),
+      messageAvatarUrl: str(labels.messageAvatarUrl, caregiver.photoUrl),
     };
   }
 
@@ -284,9 +395,11 @@ export function mergeBookingDetail(
   detail: {
     booking?: Record<string, unknown>;
     progress?: Array<Record<string, unknown>>;
+    permissions?: Record<string, unknown>;
   },
 ): Booking {
   const mergedRaw = {
+    ...(detail.permissions ? { permissions: detail.permissions } : {}),
     ...detail.booking,
     id: detail.booking?.id ?? booking.id,
   };
