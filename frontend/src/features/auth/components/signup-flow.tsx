@@ -166,7 +166,13 @@ export function SignupFlow({
     event.preventDefault();
     const nextErrors: typeof fieldErrors = {};
 
-    if (!fullName.trim() || !email.trim() || !phone.trim() || !password) {
+    if (
+      !fullName.trim() ||
+      !email.trim() ||
+      !phone.trim() ||
+      !password ||
+      !confirmPassword
+    ) {
       nextErrors.form = "Please complete all fields.";
     }
 
@@ -179,7 +185,7 @@ export function SignupFlow({
         "Your password doesn't meet all the requirements below.";
     }
 
-    if (!confirmPassword || password !== confirmPassword) {
+    if (confirmPassword && password !== confirmPassword) {
       nextErrors.confirmPassword = "Passwords don't match";
     }
 
