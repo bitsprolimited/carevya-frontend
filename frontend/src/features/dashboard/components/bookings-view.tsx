@@ -56,6 +56,7 @@ export function BookingsView() {
   const bookingsError = useBookingsStore((state) => state.error);
   const storeCounts = useBookingsStore((state) => state.counts);
   const acceptBookingTime = useBookingsStore((state) => state.acceptBookingTime);
+  const refreshBooking = useBookingsStore((state) => state.refreshBooking);
   const cancelBookingApi = useBookingsStore((state) => state.cancelBooking);
   const completeBookingApi = useBookingsStore((state) => state.completeBooking);
   const agreeBookingPriceApi = useBookingsStore((state) => state.agreeBookingPrice);
@@ -122,6 +123,11 @@ export function BookingsView() {
   const selectedProfile = selected
     ? getCaregiverProfile(selected.caregiverId)
     : null;
+
+  useEffect(() => {
+    if (!selectedId) return;
+    void refreshBooking(selectedId);
+  }, [selectedId, refreshBooking]);
 
   useEffect(() => {
     if (!selected?.caregiverId) return;

@@ -212,6 +212,7 @@ export function BookingDetailsDrawer({
                   </p>
                 </div>
               </div>
+              {booking.timeProposal.message ? (
               <div className="rounded-2xl border border-[#E8EEF5] bg-white p-3 shadow-sm">
                 <div className="flex items-center gap-2">
                   <span className="relative size-8 overflow-hidden rounded-full bg-surface-soft">
@@ -231,6 +232,7 @@ export function BookingDetailsDrawer({
                   {booking.timeProposal.message}
                 </p>
               </div>
+              ) : null}
             </div>
           ) : null}
 

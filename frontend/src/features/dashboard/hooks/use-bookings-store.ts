@@ -34,6 +34,8 @@ type BookingsState = {
   load: (query?: ListBookingsQueryDto) => Promise<void>;
   refresh: () => Promise<void>;
   ensureBooking: (id: string) => Promise<Booking | undefined>;
+  /** Refetch one booking from the detail endpoint (proposals, permissions, progress). */
+  refreshBooking: (id: string) => Promise<void>;
   getById: (id: string) => Booking | undefined;
   updateBooking: (id: string, patch: Partial<Booking>) => void;
   upsertBooking: (booking: Booking) => void;
@@ -123,6 +125,22 @@ export const useBookingsStore = create<BookingsState>((set, get) => ({
       return merged;
     } catch {
       return undefined;
+    }
+  },
+  refreshBooking: async (id) => {
+    try {
+      const detail = await getBooking(id);
+      if (!detail.booking) return;
+      const existing = get().getById(id);
+      const mapped = mapApiBooking(
+        { ...(detail.permissions ? { permissions: detail.permissions } : {}), ...detail.booking },
+        { progress: detail.progress },
+      );
+      get().upsertBooking(
+        existing ? { ...existing, ...mapped, timeProposal: mapped.timeProposal } : mapped,
+      );
+    } catch {
+      // Keep the list version if the detail call fails.
     }
   },
   getById: (id) => get().bookings.find((item) => item.id === id),
