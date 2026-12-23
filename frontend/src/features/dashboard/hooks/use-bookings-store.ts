@@ -147,7 +147,15 @@ export const useBookingsStore = create<BookingsState>((set, get) => ({
   updateBooking: (id, patch) =>
     set((state) => ({
       bookings: state.bookings.map((item) =>
-        item.id === id ? { ...item, ...patch } : item,
+        item.id === id
+          ? {
+              ...item,
+              ...(patch.status && !("statusLabel" in patch)
+                ? { statusLabel: undefined }
+                : {}),
+              ...patch,
+            }
+          : item,
       ),
     })),
   upsertBooking: (booking) =>
@@ -170,8 +178,9 @@ export const useBookingsStore = create<BookingsState>((set, get) => ({
     const next: Booking = {
       ...booking,
       status: "confirmed",
+      statusLabel: undefined,
       timeProposal: undefined,
-      paymentNote: `Pay ${booking.caregiverFirstName} directly, as agreed.`,
+      paymentNote: "Paid through CareVYA and held until care is completed.",
       timeline: confirmedTimeline(booking),
     };
     set((state) => ({
@@ -189,7 +198,7 @@ export const useBookingsStore = create<BookingsState>((set, get) => ({
           ...mapped,
           status: "confirmed",
           timeProposal: undefined,
-          paymentNote: `Pay ${mapped.caregiverFirstName} directly, as agreed.`,
+          paymentNote: "Paid through CareVYA and held until care is completed.",
           timeline: confirmedTimeline(mapped),
         };
         get().upsertBooking(next);

@@ -303,7 +303,10 @@ export function BookingsView() {
                         </span>
                       </td>
                       <td className="px-4 py-3.5">
-                        <BookingStatusBadge status={booking.status} />
+                        <BookingStatusBadge
+                          status={booking.status}
+                          label={booking.statusLabel}
+                        />
                       </td>
                       <td className="px-4 py-3.5">
                         {booking.status === "declined" ? (

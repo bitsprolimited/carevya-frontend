@@ -86,6 +86,7 @@ const PROPOSAL_STATUSES = new Set([
 ]);
 
 const PROPOSAL_KEYS = [
+  "proposedSchedule",
   "timeProposal",
   "time_proposal",
   "proposal",
@@ -163,7 +164,21 @@ function mapStatus(raw: unknown): BookingStatus {
   if (value === "accepted" || value === "confirmed" || value === "declined") {
     return value;
   }
-  if (value === "cancelled" || value === "canceled") return "declined";
+  if (
+    value === "cancelled" ||
+    value === "canceled" ||
+    value === "expired"
+  ) {
+    return "declined";
+  }
+  if (
+    value === "in_progress" ||
+    value === "checked_in" ||
+    value === "care_ended" ||
+    value === "completed"
+  ) {
+    return "confirmed";
+  }
   return "pending";
 }
 
@@ -325,6 +340,7 @@ export function mapApiBooking(
       ? formatNairaFromKobo(listedKobo)
       : undefined,
     status,
+    statusLabel: str(raw.statusLabel, "") || undefined,
     recipientName: recipient.name,
     recipientRelationship: recipient.relationship,
     scheduleLabel,
@@ -384,7 +400,7 @@ export function mapApiBooking(
   booking.timeline = mapTimeline(options?.progress ?? raw.progress, booking);
 
   if (status === "confirmed" && !booking.paymentNote) {
-    booking.paymentNote = `Pay ${booking.caregiverFirstName} directly, as agreed.`;
+    booking.paymentNote = "Paid through CareVYA and held until care is completed.";
   }
 
   return booking;

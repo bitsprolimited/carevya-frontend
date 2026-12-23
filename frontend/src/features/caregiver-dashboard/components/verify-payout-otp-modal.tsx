@@ -15,6 +15,7 @@ import {
   verifyCaregiverPayoutAccount,
 } from "@/features/caregiver-dashboard/services/caregiver-earnings-service";
 import type { PayoutAccount } from "@/features/caregiver-dashboard/types/earnings";
+import { ensureCaregiverPaymentAccountOnce } from "@/features/payments/services/payments-service";
 import { ApiError } from "@/lib/api";
 
 const OTP_EXPIRY_SECONDS = 10 * 60;
@@ -75,6 +76,7 @@ export function VerifyPayoutOtpModal({
     setError("");
     try {
       await verifyCaregiverPayoutAccount({ otp: code });
+      void ensureCaregiverPaymentAccountOnce();
       onVerified({ ...draft, verified: true });
     } catch (err) {
       setError(

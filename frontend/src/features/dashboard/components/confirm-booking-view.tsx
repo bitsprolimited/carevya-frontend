@@ -17,6 +17,7 @@ import { CareseekerShell } from "@/features/dashboard/components/careseeker-shel
 import { DashboardPageSkeleton } from "@/features/dashboard/components/dashboard-skeleton";
 import { CareseekerTopbar } from "@/features/dashboard/components/careseeker-topbar";
 import { useBookingsStore } from "@/features/dashboard/hooks/use-bookings-store";
+import { startBookingCheckout } from "@/features/payments/services/payments-service";
 import { appToast } from "@/lib/toast";
 import { assets } from "@/lib/assets";
 
@@ -75,12 +76,24 @@ export function ConfirmBookingView({ bookingId }: { bookingId: string }) {
     setSubmitting(true);
     try {
       await confirmBooking(bookingId);
-      router.push(`/careseeker/bookings/${bookingId}/confirmed`);
     } catch {
       appToast.error("Could not confirm booking. Please try again.");
-    } finally {
       setSubmitting(false);
+      return;
     }
+    try {
+      const checkout = await startBookingCheckout(bookingId);
+      if (checkout.checkoutUrl) {
+        window.location.assign(checkout.checkoutUrl);
+        return;
+      }
+    } catch {
+      appToast.error(
+        "Booking confirmed, but we couldn't open payment. You can pay from the next screen.",
+      );
+    }
+    router.push(`/careseeker/bookings/${bookingId}/confirmed`);
+    setSubmitting(false);
   }
 
   return (
@@ -175,11 +188,13 @@ export function ConfirmBookingView({ bookingId }: { bookingId: string }) {
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-base font-bold text-navy">
-                    You pay {booking.caregiverFirstName} directly
+                    You pay securely through CareVYA
                   </h3>
                   <p className="mt-1 text-sm leading-relaxed text-navy/60">
-                    CareVYA does not handle payments or take fees. You settle
-                    with {booking.caregiverFirstName} the way you agreed.
+                    We hold your payment and release it to{" "}
+                    {booking.caregiverFirstName} 3 days after care is
+                    completed. If something goes wrong, you can report it
+                    before the money is released.
                   </p>
                 </div>
               </div>
@@ -190,7 +205,10 @@ export function ConfirmBookingView({ bookingId }: { bookingId: string }) {
             <section className="rounded-2xl border border-[#E8EEF5] bg-white p-5 shadow-sm">
               <div className="flex items-start justify-between gap-2">
                 <h3 className="text-base font-bold text-navy">Booking summary</h3>
-                <BookingStatusBadge status={booking.status} />
+                <BookingStatusBadge
+                  status={booking.status}
+                  label={booking.statusLabel}
+                />
               </div>
               <dl className="mt-4 space-y-3 text-sm">
                 <div>
@@ -239,8 +257,8 @@ export function ConfirmBookingView({ bookingId }: { bookingId: string }) {
                     className="mb-1 inline size-4 text-brand-blue"
                     aria-hidden
                   />{" "}
-                  I understand I&apos;ll pay {booking.caregiverFirstName}{" "}
-                  directly and CareVYA does not process payments.
+                  I understand care is paid through CareVYA, and my payment is
+                  held until care is completed.
                 </span>
               </label>
               <Button
@@ -249,7 +267,7 @@ export function ConfirmBookingView({ bookingId }: { bookingId: string }) {
                 onClick={() => void handleConfirm()}
                 className="mt-4 h-11 w-full rounded-full"
               >
-                {submitting ? "Confirming…" : "Confirm booking →"}
+                {submitting ? "Confirming…" : "Confirm and pay →"}
               </Button>
             </section>
           </aside>

@@ -21,7 +21,7 @@ const FAQS = [
     id: "pay",
     question: "How do I pay my caregiver?",
     answer:
-      "CareVYA doesn’t handle payments. You and your caregiver agree a price in chat, it’s saved on the booking, and you pay them directly — in cash or by transfer — the way you both agreed.",
+      "You and your caregiver agree a price in chat, then you confirm the booking and pay through CareVYA. We hold the money safely and release it to your caregiver 3 days after care is completed, unless you report a problem first.",
   },
   {
     id: "cancel",

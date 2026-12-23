@@ -14,6 +14,7 @@ import {
   getCaregiverProfile,
 } from "@/features/dashboard/data/caregiver-profiles";
 import { useBookingsStore } from "@/features/dashboard/hooks/use-bookings-store";
+import { BookingPaymentCard } from "@/features/payments/components/booking-payment-card";
 
 export function BookingConfirmedView({ bookingId }: { bookingId: string }) {
   const booking = useBookingsStore((state) => state.getById(bookingId));
@@ -96,9 +97,14 @@ export function BookingConfirmedView({ bookingId }: { bookingId: string }) {
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-navy/60">
             {booking.caregiverFirstName} is booked. We&apos;ll remind you both
-            the day before care starts. Settle payment directly with{" "}
-            {booking.caregiverFirstName}, as you agreed.
+            the day before care starts.
           </p>
+
+          <BookingPaymentCard
+            bookingId={booking.id}
+            caregiverFirstName={booking.caregiverFirstName}
+            className="mt-6"
+          />
 
           <dl className="mt-6 space-y-2.5 rounded-2xl bg-[#F8FAFC] px-4 py-4 text-left text-sm">
             <div className="flex justify-between gap-3">

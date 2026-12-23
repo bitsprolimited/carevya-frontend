@@ -6,10 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import {
   completeReasons,
-  refundAmountOptions,
   refundReasons,
   type AdminBookingDetail,
 } from "@/features/admin-dashboard/data/bookings-mock";
+
+type RefundAmountMode = "full" | "custom";
 
 function ModalHeader({
   title,
@@ -188,17 +189,33 @@ export function RefundCareseekerModal({
   booking: AdminBookingDetail;
   onClose: () => void;
   onConfirm: (payload: {
-    amount: string;
+    /** Kobo. Undefined refunds everything still held. */
+    amountKobo?: number;
     reason: string;
-    note: string;
-    notify: boolean;
-  }) => void;
+  }) => void | Promise<void>;
 }) {
-  const [amount, setAmount] = useState<string>(refundAmountOptions[0]);
+  const [mode, setMode] = useState<RefundAmountMode>("full");
+  const [customNaira, setCustomNaira] = useState("");
   const [reason, setReason] = useState<string>(refundReasons[0]);
   const [note, setNote] = useState("");
-  const [notify, setNotify] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const summary = booking.refundSummary;
+  const customKobo = Math.round(Number(customNaira.replace(/,/g, "")) * 100);
+  const customValid = Number.isFinite(customKobo) && customKobo > 0;
+  const canSubmit = !submitting && (mode === "full" || customValid);
+
+  async function handleSubmit() {
+    if (!canSubmit) return;
+    setSubmitting(true);
+    try {
+      await onConfirm({
+        amountKobo: mode === "custom" ? customKobo : undefined,
+        reason: note.trim() ? `${reason}: ${note.trim()}` : reason,
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <Modal
@@ -210,7 +227,7 @@ export function RefundCareseekerModal({
       <div className="overflow-hidden rounded-2xl border border-[#E8EEF5] bg-white shadow-xl">
         <ModalHeader
           title={`Refund ${booking.careseeker.name.split(" ")[0]} for ${booking.code}?`}
-          subtitle={`${booking.careseeker.name.split(" ")[0]} gets the refund back in 5 to 10 working days. ${booking.caregiver.name.split(" ")[0]} won't be paid.`}
+          subtitle={`${booking.careseeker.name.split(" ")[0]} gets the refund back in 5 to 10 working days. Only money that hasn't been released to ${booking.caregiver.name.split(" ")[0]} can be refunded.`}
           onClose={onClose}
         />
         <div className="space-y-4 px-5 py-4">
@@ -240,17 +257,41 @@ export function RefundCareseekerModal({
               Refund amount
             </span>
             <select
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
+              value={mode}
+              onChange={(event) =>
+                setMode(event.target.value as RefundAmountMode)
+              }
               className="h-11 w-full rounded-xl border border-[#D7E0EA] bg-white px-3 text-sm text-navy outline-none"
             >
-              {refundAmountOptions.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
+              <option value="full">
+                Full refund
+                {summary?.totalHeldLabel
+                  ? `, everything held (${summary.totalHeldLabel})`
+                  : ", everything still held"}
+              </option>
+              <option value="custom">Custom amount</option>
             </select>
           </label>
+
+          {mode === "custom" ? (
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-medium text-navy">
+                Amount (₦)
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min={1}
+                value={customNaira}
+                onChange={(event) => setCustomNaira(event.target.value)}
+                placeholder="e.g. 45000"
+                className="h-11 w-full rounded-xl border border-[#D7E0EA] bg-white px-3 text-sm text-navy outline-none"
+              />
+              <span className="mt-1 block text-xs text-navy/50">
+                Can&apos;t be more than what&apos;s still held.
+              </span>
+            </label>
+          ) : null}
 
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium text-navy">
@@ -277,36 +318,30 @@ export function RefundCareseekerModal({
               value={note}
               onChange={(event) => setNote(event.target.value)}
               rows={4}
+              maxLength={400}
               className="w-full resize-none rounded-xl border border-[#D7E0EA] bg-white px-3 py-2.5 text-sm text-navy outline-none"
             />
           </label>
-
-          <label className="flex items-start gap-2.5 text-sm text-navy/75">
-            <input
-              type="checkbox"
-              checked={notify}
-              onChange={(event) => setNotify(event.target.checked)}
-              className="mt-0.5 size-4 rounded border-[#D7E0EA] text-brand-blue"
-            />
-            Tell the careseeker and caregiver by email and in-app
-          </label>
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-[#E8EEF5] px-5 py-4">
-          <Button variant="secondary" onClick={onClose} className="rounded-full">
+          <Button
+            variant="secondary"
+            onClick={onClose}
+            disabled={submitting}
+            className="rounded-full"
+          >
             Cancel
           </Button>
           <Button
-            onClick={() =>
-              onConfirm({
-                amount,
-                reason,
-                note: note.trim(),
-                notify,
-              })
-            }
+            onClick={() => void handleSubmit()}
+            disabled={!canSubmit}
             className="rounded-full bg-[#FEECEC] text-danger hover:bg-danger/10"
           >
-            Refund {summary?.refundToLabel ?? "payment"}
+            {submitting
+              ? "Refunding…"
+              : mode === "custom" && customValid
+                ? `Refund ₦${(customKobo / 100).toLocaleString("en-NG")}`
+                : `Refund ${summary?.totalHeldLabel ?? "payment"}`}
           </Button>
         </div>
       </div>

@@ -24,7 +24,7 @@ import {
   getAdminBooking,
   postAdminBookingMessage,
 } from "@/features/admin-dashboard/services/admin-bookings-service";
-import { appToast } from "@/lib/toast";
+import { refundBookingPayment } from "@/features/payments/services/payments-service";
 import { cn } from "@/lib/utils";
 
 function DetailRow({
@@ -436,11 +436,12 @@ export function AdminBookingDetailView({ id }: { id: string }) {
         open={refundOpen}
         booking={booking}
         onClose={() => setRefundOpen(false)}
-        onConfirm={() => {
-          // The admin API exposes no booking refund endpoint yet.
-          appToast.error(
-            "Refunds aren't available from the admin API yet.",
+        onConfirm={async ({ amountKobo, reason }) => {
+          const ok = await run(
+            () => refundBookingPayment(id, { amountKobo, reason }),
+            "Refund sent to the careseeker.",
           );
+          if (ok) setRefundOpen(false);
         }}
       />
       <MessageBookingModal
