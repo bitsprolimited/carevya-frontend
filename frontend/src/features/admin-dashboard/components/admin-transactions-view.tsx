@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { AdminShell } from "@/features/admin-dashboard/components/admin-shell";
 import { AdminTopbar } from "@/features/admin-dashboard/components/admin-topbar";
 import {
@@ -21,20 +22,17 @@ import {
 import { AdminInlineError } from "@/features/admin-dashboard/components/admin-inline-error";
 import { AdminTableBodySkeleton } from "@/features/admin-dashboard/components/admin-skeleton";
 import {
-  adminPayments,
-  adminRefunds as initialRefunds,
   paymentStatusFilters,
   paymentStatusStyles,
   refundStatusFilters,
   refundStatusStyles,
   transactionPeriodFilters,
-  transactionSummaryCards,
   withdrawalStatusFilters,
   withdrawalStatusStyles,
+  type AdminPaymentRow,
   type AdminRefundRow,
   type AdminWithdrawalRow,
   type PaymentStatus,
-  type RefundStatus,
 } from "@/features/admin-dashboard/data/transactions-mock";
 import { useAdminQuery } from "@/features/admin-dashboard/hooks/use-admin-query";
 import {
@@ -46,10 +44,18 @@ import {
   approveAdminWithdrawal,
   declineAdminWithdrawal,
   exportAdminTransactions,
+  getAdminPayments,
+  getAdminRefunds,
+  getAdminTransactionsSummary,
   getAdminWithdrawal,
   getAdminWithdrawals,
 } from "@/features/admin-dashboard/services/admin-transactions-service";
-import { mapWithdrawalRow } from "@/features/admin-dashboard/services/admin-view-mappers";
+import {
+  mapPaymentRow,
+  mapRefundRow,
+  mapTransactionSummaryCards,
+  mapWithdrawalRow,
+} from "@/features/admin-dashboard/services/admin-view-mappers";
 import { ApiError } from "@/lib/api";
 import { appToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -167,13 +173,48 @@ export function AdminTransactionsView() {
   const [globalQuery, setGlobalQuery] = useState("");
   const [tableQuery, setTableQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [refunds, setRefunds] = useState<AdminRefundRow[]>(initialRefunds);
   const [activeWithdrawalId, setActiveWithdrawalId] = useState<string | null>(
     null,
   );
   const [withdrawalDetail, setWithdrawalDetail] =
     useState<AdminWithdrawalRow | null>(null);
   const [activeRefundId, setActiveRefundId] = useState<string | null>(null);
+
+  const { from: periodFrom, to: periodTo } = useMemo(
+    () => periodToDateRange(period),
+    [period],
+  );
+
+  const { data: summaryData, loading: summaryLoading } = useAdminQuery(
+    () => getAdminTransactionsSummary({ from: periodFrom, to: periodTo }),
+    [periodFrom, periodTo],
+  );
+
+  const summaryCards = useMemo(
+    () => mapTransactionSummaryCards(summaryData),
+    [summaryData],
+  );
+
+  const {
+    data: paymentsData,
+    error: paymentsError,
+    loading: paymentsLoading,
+    reload: reloadPayments,
+  } = useAdminQuery(async () => {
+    const rawRows = await fetchAllPages(async (page, pageSize) => {
+      const result = await getAdminPayments({
+        from: periodFrom,
+        to: periodTo,
+        page,
+        pageSize,
+      });
+      return {
+        rows: asArray(result.payments),
+        totalPages: totalPagesOf(result.meta),
+      };
+    });
+    return rawRows.map(mapPaymentRow);
+  }, [periodFrom, periodTo]);
 
   const {
     data: withdrawalData,
@@ -191,9 +232,40 @@ export function AdminTransactionsView() {
     return rawRows.map(mapWithdrawalRow);
   }, []);
 
+  const {
+    data: refundsData,
+    error: refundsError,
+    loading: refundsLoading,
+    reload: reloadRefunds,
+  } = useAdminQuery(async () => {
+    const rawRows = await fetchAllPages(async (page, pageSize) => {
+      const result = await getAdminRefunds({
+        from: periodFrom,
+        to: periodTo,
+        page,
+        pageSize,
+      });
+      return {
+        rows: asArray(result.refunds),
+        totalPages: totalPagesOf(result.meta),
+      };
+    });
+    return rawRows.map(mapRefundRow);
+  }, [periodFrom, periodTo]);
+
+  const payments: AdminPaymentRow[] = useMemo(
+    () => paymentsData ?? [],
+    [paymentsData],
+  );
+
   const withdrawals: AdminWithdrawalRow[] = useMemo(
     () => withdrawalData ?? [],
     [withdrawalData],
+  );
+
+  const refunds: AdminRefundRow[] = useMemo(
+    () => refundsData ?? [],
+    [refundsData],
   );
 
   const activeWithdrawal =
@@ -259,16 +331,16 @@ export function AdminTransactionsView() {
 
   const counts = useMemo(
     () => ({
-      payments: adminPayments.length,
+      payments: payments.length,
       withdrawals: withdrawals.length,
       refunds: refunds.length,
     }),
-    [withdrawals.length, refunds.length],
+    [payments.length, withdrawals.length, refunds.length],
   );
 
   const paymentRows = useMemo(() => {
     const q = (tableQuery || globalQuery).trim().toLowerCase();
-    return adminPayments.filter((item) => {
+    return payments.filter((item) => {
       if (statusFilter !== "all" && item.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -278,7 +350,7 @@ export function AdminTransactionsView() {
         item.caregiverName.toLowerCase().includes(q)
       );
     });
-  }, [tableQuery, globalQuery, statusFilter, period]);
+  }, [payments, tableQuery, globalQuery, statusFilter]);
 
   const withdrawalRows = useMemo(() => {
     const q = (tableQuery || globalQuery).trim().toLowerCase();
@@ -291,7 +363,7 @@ export function AdminTransactionsView() {
         item.bankLabel.toLowerCase().includes(q)
       );
     });
-  }, [withdrawals, tableQuery, globalQuery, statusFilter, period]);
+  }, [withdrawals, tableQuery, globalQuery, statusFilter]);
 
   const refundRows = useMemo(() => {
     const q = (tableQuery || globalQuery).trim().toLowerCase();
@@ -305,18 +377,17 @@ export function AdminTransactionsView() {
         item.reason.toLowerCase().includes(q)
       );
     });
-  }, [refunds, tableQuery, globalQuery, statusFilter, period]);
+  }, [refunds, tableQuery, globalQuery, statusFilter]);
 
   async function handleDownloadStatement() {
     if (exporting) return;
     setExporting(true);
     try {
-      const exportType = tab === "withdrawals" ? "withdrawals" : "earnings";
-      const { from, to } = periodToDateRange(period);
+      const exportType = tab;
       const { blob, filename } = await exportAdminTransactions({
         type: exportType,
-        from,
-        to,
+        from: periodFrom,
+        to: periodTo,
       });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -405,7 +476,7 @@ export function AdminTransactionsView() {
         </div>
 
         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {transactionSummaryCards.map((card) => {
+          {summaryCards.map((card) => {
             const Icon = CARD_ICONS[card.id as keyof typeof CARD_ICONS] ?? Wallet;
             const tone = CARD_TONES[card.tone];
             return (
@@ -427,10 +498,19 @@ export function AdminTransactionsView() {
                     <Icon className="size-4" aria-hidden />
                   </span>
                 </div>
-                <p className="mt-3 text-2xl font-bold tracking-tight text-navy">
-                  {card.value}
-                </p>
-                <p className="mt-1.5 text-sm text-navy/45">{card.note}</p>
+                {summaryLoading && !summaryData ? (
+                  <>
+                    <Skeleton className="mt-3 h-8 w-32" />
+                    <Skeleton className="mt-2 h-4 w-44" />
+                  </>
+                ) : (
+                  <>
+                    <p className="mt-3 text-2xl font-bold tracking-tight text-navy">
+                      {card.value}
+                    </p>
+                    <p className="mt-1.5 text-sm text-navy/45">{card.note}</p>
+                  </>
+                )}
               </article>
             );
           })}
@@ -500,6 +580,15 @@ export function AdminTransactionsView() {
             </div>
           </div>
 
+          {tab === "payments" && paymentsError ? (
+            <div className="border-b border-[#E8EEF5] px-5 py-3">
+              <AdminInlineError
+                message={paymentsError}
+                onRetry={reloadPayments}
+              />
+            </div>
+          ) : null}
+
           {tab === "withdrawals" && withdrawalsError ? (
             <div className="border-b border-[#E8EEF5] px-5 py-3">
               <AdminInlineError
@@ -509,9 +598,22 @@ export function AdminTransactionsView() {
             </div>
           ) : null}
 
+          {tab === "refunds" && refundsError ? (
+            <div className="border-b border-[#E8EEF5] px-5 py-3">
+              <AdminInlineError
+                message={refundsError}
+                onRetry={reloadRefunds}
+              />
+            </div>
+          ) : null}
+
           <div className="overflow-x-auto">
             {tab === "payments" ? (
-              <PaymentsTable rows={paymentRows} />
+              <PaymentsTable
+                rows={paymentRows}
+                loading={paymentsLoading}
+                failed={Boolean(paymentsError)}
+              />
             ) : null}
             {tab === "withdrawals" ? (
               <WithdrawalsTable
@@ -525,6 +627,8 @@ export function AdminTransactionsView() {
               <RefundsTable
                 rows={refundRows}
                 onReview={(id) => setActiveRefundId(id)}
+                loading={refundsLoading}
+                failed={Boolean(refundsError)}
               />
             ) : null}
           </div>
@@ -555,26 +659,12 @@ export function AdminTransactionsView() {
         refund={activeRefund}
         onClose={() => setActiveRefundId(null)}
         onApprove={() => {
-          if (!activeRefund) return;
-          setRefunds((rows) =>
-            rows.map((row) =>
-              row.id === activeRefund.id
-                ? { ...row, status: "refunded" as RefundStatus }
-                : row,
-            ),
-          );
           setActiveRefundId(null);
+          reloadRefunds();
         }}
         onDecline={() => {
-          if (!activeRefund) return;
-          setRefunds((rows) =>
-            rows.map((row) =>
-              row.id === activeRefund.id
-                ? { ...row, status: "declined" as RefundStatus }
-                : row,
-            ),
-          );
           setActiveRefundId(null);
+          reloadRefunds();
         }}
       />
     </AdminShell>
@@ -583,8 +673,12 @@ export function AdminTransactionsView() {
 
 function PaymentsTable({
   rows,
+  loading,
+  failed,
 }: {
-  rows: typeof adminPayments;
+  rows: AdminPaymentRow[];
+  loading: boolean;
+  failed: boolean;
 }) {
   return (
     <table className="min-w-full text-left text-sm">
@@ -634,7 +728,18 @@ function PaymentsTable({
           );
         })}
         {rows.length === 0 ? (
-          <EmptyRow colSpan={8} label="No payments match these filters." />
+          loading ? (
+            <AdminTableBodySkeleton columns={8} rows={6} withAvatar />
+          ) : (
+            <EmptyRow
+              colSpan={8}
+              label={
+                failed
+                  ? "No payments to show."
+                  : "No payments match these filters."
+              }
+            />
+          )
         ) : null}
       </tbody>
     </table>
@@ -729,9 +834,13 @@ function WithdrawalsTable({
 function RefundsTable({
   rows,
   onReview,
+  loading,
+  failed,
 }: {
   rows: AdminRefundRow[];
   onReview: (id: string) => void;
+  loading: boolean;
+  failed: boolean;
 }) {
   return (
     <table className="min-w-full text-left text-sm">
@@ -789,7 +898,18 @@ function RefundsTable({
           );
         })}
         {rows.length === 0 ? (
-          <EmptyRow colSpan={6} label="No refunds match these filters." />
+          loading ? (
+            <AdminTableBodySkeleton columns={6} rows={6} withAvatar />
+          ) : (
+            <EmptyRow
+              colSpan={6}
+              label={
+                failed
+                  ? "No refunds to show."
+                  : "No refunds match these filters."
+              }
+            />
+          )
         ) : null}
       </tbody>
     </table>
