@@ -42,9 +42,14 @@ import type {
   SupportTicketStatus,
 } from "@/features/admin-dashboard/data/support-mock";
 import type {
+  AdminPaymentRow,
+  AdminRefundRow,
   AdminWithdrawalRow,
+  PaymentStatus,
+  RefundStatus,
   WithdrawalStatus,
 } from "@/features/admin-dashboard/data/transactions-mock";
+import type { TransactionsSummaryData } from "@/features/admin-dashboard/services/admin-types";
 import type {
   VerificationListItem,
   VerificationListStatus,
@@ -502,6 +507,221 @@ export function mapWithdrawalRow(row: LooseRecord): AdminWithdrawalRow {
       ? "The account name doesn't match the caregiver's verified ID."
       : pickText(row, ["warning"]) || undefined,
   };
+}
+
+export function mapTransactionPaymentStatus(value: unknown): PaymentStatus {
+  const status = normStatus(value);
+  if (status === "released" || status === "settled" || status === "paid_out") {
+    return "released";
+  }
+  if (status === "disputed" || status === "on_hold_dispute") return "disputed";
+  if (
+    status === "failed" ||
+    status === "cancelled" ||
+    status === "canceled" ||
+    status === "refunded"
+  ) {
+    return "failed";
+  }
+  return "held";
+}
+
+export function mapPaymentRow(row: LooseRecord): AdminPaymentRow {
+  const id = rowId(row);
+  const booking = asRecord(row.booking);
+  const seeker = asRecord(
+    row.seeker ?? row.careseeker ?? row.family ?? row.paidBy,
+  );
+  const caregiver = asRecord(row.caregiver);
+  const paidByName =
+    pickText(row, ["paidByName", "careseekerName", "seekerName"]) ||
+    personName(seeker) ||
+    "—";
+  const caregiverName =
+    pickText(row, ["caregiverName"]) || personName(caregiver) || "—";
+  const bookingCode =
+    pickText(row, ["bookingCode", "bookingReference", "bookingRef"]) ||
+    pickText(booking, ["reference", "code"]) ||
+    "—";
+  const amount =
+    row.amountKobo ??
+    row.grossKobo ??
+    row.paidKobo ??
+    row.amount ??
+    row.totalKobo ??
+    0;
+  const commission =
+    row.commissionKobo ?? row.platformFeeKobo ?? row.commission ?? 0;
+  return {
+    id,
+    code:
+      pickText(row, ["code", "reference", "ref", "dealReference"]) ||
+      `PAY-${id.slice(0, 6).toUpperCase()}`,
+    bookingCode,
+    paidByName,
+    paidByInitials: safeInitials(paidByName),
+    caregiverName,
+    caregiverInitials: safeInitials(caregiverName),
+    amountLabel: formatNaira(amount),
+    commissionLabel: formatNaira(commission),
+    method:
+      pickText(row, ["method", "paymentMethod", "provider", "channel"]) ||
+      "Bachs",
+    status: mapTransactionPaymentStatus(row.status),
+    dateLabel: formatDateLabel(row.paidAt ?? row.fundedAt ?? row.createdAt),
+  };
+}
+
+export function mapRefundStatus(value: unknown): RefundStatus {
+  const status = normStatus(value);
+  if (status === "declined" || status === "rejected" || status === "failed") {
+    return "declined";
+  }
+  if (
+    status === "waiting_approval" ||
+    status === "pending" ||
+    status === "requested"
+  ) {
+    return "waiting_approval";
+  }
+  return "refunded";
+}
+
+export function mapRefundRow(row: LooseRecord): AdminRefundRow {
+  const id = rowId(row);
+  const booking = asRecord(row.booking);
+  const seeker = asRecord(row.seeker ?? row.careseeker ?? row.family);
+  const caregiver = asRecord(row.caregiver);
+  const report = asRecord(row.report);
+  const careseekerName =
+    pickText(row, ["careseekerName", "seekerName"]) ||
+    personName(seeker) ||
+    "—";
+  const caregiverName =
+    pickText(row, ["caregiverName"]) || personName(caregiver) || undefined;
+  const bookingCode =
+    pickText(row, ["bookingCode", "bookingReference", "bookingRef"]) ||
+    pickText(booking, ["reference", "code"]) ||
+    "—";
+  const amount =
+    row.refundedKobo ?? row.amountKobo ?? row.refundAmountKobo ?? row.amount ?? 0;
+  const total = row.grossKobo ?? row.bookingTotalKobo ?? row.totalKobo;
+  const caregiverGets = row.caregiverGetsKobo ?? row.netKobo;
+  const commission = row.commissionKobo ?? row.commission;
+  const reportCode =
+    pickText(row, ["reportCode", "reportReference"]) ||
+    pickText(report, ["reference", "code"]) ||
+    undefined;
+  return {
+    id,
+    code:
+      pickText(row, ["code", "reference", "ref"]) ||
+      `RF-${id.slice(0, 6).toUpperCase()}`,
+    bookingCode,
+    careseekerName,
+    careseekerInitials: safeInitials(careseekerName),
+    caregiverName,
+    amountLabel: formatNaira(amount),
+    reason:
+      pickText(row, ["reason", "refundReason", "note"]) ||
+      "Refunded to careseeker",
+    reportCode,
+    status: mapRefundStatus(row.status),
+    bookingTotalLabel: total !== undefined ? formatNaira(total) : undefined,
+    caregiverGetsLabel:
+      caregiverGets !== undefined ? formatNaira(caregiverGets) : undefined,
+    commissionLabel:
+      commission !== undefined ? formatNaira(commission) : undefined,
+  };
+}
+
+export type TransactionSummaryCardItem = {
+  id: "held" | "released" | "commission" | "refunded";
+  label: string;
+  value: string;
+  note: string;
+  tone: "amber" | "emerald" | "blue" | "orange";
+};
+
+function readSummaryCard(
+  cards: LooseRecord,
+  keys: string[],
+): { amount: unknown; count?: number; note?: string } {
+  for (const key of keys) {
+    const raw = cards[key];
+    if (raw === undefined || raw === null) continue;
+    if (typeof raw === "number" || typeof raw === "string") {
+      return { amount: raw };
+    }
+    const obj = asRecord(raw);
+    const amount =
+      obj.amountKobo ?? obj.totalKobo ?? obj.kobo ?? obj.amount ?? obj.total ?? 0;
+    const countVal = obj.count ?? obj.bookingsCount ?? obj.bookings;
+    const count =
+      typeof countVal === "number" && Number.isFinite(countVal)
+        ? countVal
+        : undefined;
+    const note = pickText(obj, ["note", "subtitle", "description"]) || undefined;
+    return { amount, count, note };
+  }
+  return { amount: 0 };
+}
+
+export function mapTransactionSummaryCards(
+  data: TransactionsSummaryData | null | undefined,
+): TransactionSummaryCardItem[] {
+  const cards = asRecord(data?.cards ?? data);
+  const held = readSummaryCard(cards, ["held", "heldKobo", "inEscrow"]);
+  const released = readSummaryCard(cards, ["released", "releasedKobo"]);
+  const commission = readSummaryCard(cards, ["commission", "commissionKobo"]);
+  const refunded = readSummaryCard(cards, ["refunded", "refundedKobo"]);
+
+  return [
+    {
+      id: "held",
+      label: "Held until care is confirmed",
+      value: formatNaira(held.amount),
+      note:
+        held.note ??
+        (held.count !== undefined
+          ? `${held.count} booking${held.count === 1 ? "" : "s"}, released on confirmation`
+          : "Released after care is confirmed"),
+      tone: "amber",
+    },
+    {
+      id: "released",
+      label: "Released to caregivers",
+      value: formatNaira(released.amount),
+      note:
+        released.note ??
+        (released.count !== undefined
+          ? `From ${released.count} completed booking${released.count === 1 ? "" : "s"}`
+          : "90% of completed bookings"),
+      tone: "emerald",
+    },
+    {
+      id: "commission",
+      label: "Commission earned (10%)",
+      value: formatNaira(commission.amount),
+      note:
+        commission.note ??
+        (commission.count !== undefined
+          ? `From ${commission.count} completed booking${commission.count === 1 ? "" : "s"}`
+          : "Platform fee on completed care"),
+      tone: "blue",
+    },
+    {
+      id: "refunded",
+      label: "Refunded",
+      value: formatNaira(refunded.amount),
+      note:
+        refunded.note ??
+        (refunded.count !== undefined
+          ? `${refunded.count} refund${refunded.count === 1 ? "" : "s"} processed`
+          : "Returned to careseekers"),
+      tone: "orange",
+    },
+  ];
 }
 
 /* ------------------------------------------------------------------ */

@@ -122,6 +122,25 @@ export type WithdrawalsListData = {
   meta: PageMeta;
 };
 
+export type PaymentsListData = {
+  payments: LooseRecord[];
+  meta: PageMeta;
+};
+
+export type RefundsListData = {
+  refunds: LooseRecord[];
+  meta: PageMeta;
+};
+
+export type TransactionsSummaryData = {
+  cards?: LooseRecord;
+  currency?: string;
+  unit?: string;
+  from?: string | null;
+  to?: string | null;
+  [key: string]: unknown;
+};
+
 export type WithdrawalDetailData = {
   withdrawal?: LooseRecord;
   bank?: LooseRecord;

@@ -131,7 +131,7 @@ export function BookedCaregiverCard({
 
             <p className="mt-2 text-xs text-navy/45">
               {booking.paymentNote ??
-                `Pay ${booking.caregiverFirstName} directly, as agreed`}
+                "Paid through CareVYA and held until care is completed."}
             </p>
           </div>
         </div>

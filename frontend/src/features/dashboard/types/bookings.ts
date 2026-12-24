@@ -39,6 +39,8 @@ export type Booking = {
   priceAmount: number;
   listedPriceLabel?: string;
   status: BookingStatus;
+  /** Backend status label when it's more specific than `status` (e.g. "Expired"). */
+  statusLabel?: string;
   recipientName: string;
   recipientRelationship: string;
   scheduleLabel: string;

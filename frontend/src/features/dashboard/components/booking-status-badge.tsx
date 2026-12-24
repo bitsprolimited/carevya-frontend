@@ -27,7 +27,14 @@ const statusStyles: Record<
   },
 };
 
-export function BookingStatusBadge({ status }: { status: BookingStatus }) {
+export function BookingStatusBadge({
+  status,
+  label,
+}: {
+  status: BookingStatus;
+  /** Backend label, e.g. "Expired" or "In progress", shown instead of the generic one. */
+  label?: string;
+}) {
   const style = statusStyles[status];
   return (
     <span
@@ -37,7 +44,7 @@ export function BookingStatusBadge({ status }: { status: BookingStatus }) {
       )}
     >
       <span className={cn("size-1.5 rounded-full", style.dot)} aria-hidden />
-      {style.label}
+      {label || style.label}
     </span>
   );
 }

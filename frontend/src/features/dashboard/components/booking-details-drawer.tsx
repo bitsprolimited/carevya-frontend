@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { BookingStatusBadge } from "@/features/dashboard/components/booking-status-badge";
 import type { Booking } from "@/features/dashboard/types/bookings";
+import { BookingPaymentCard } from "@/features/payments/components/booking-payment-card";
 import { cn } from "@/lib/utils";
 
 export function BookingDetailsDrawer({
@@ -153,7 +154,10 @@ export function BookingDetailsDrawer({
                     ID verified
                   </span>
                 ) : null}
-                <BookingStatusBadge status={booking.status} />
+                <BookingStatusBadge
+                  status={booking.status}
+                  label={booking.statusLabel}
+                />
               </div>
               <p className="mt-1 text-sm text-navy/55">{booking.careType}</p>
             </div>
@@ -328,6 +332,14 @@ export function BookingDetailsDrawer({
                 </div>
               ) : null}
             </div>
+
+            {isConfirmed ? (
+              <BookingPaymentCard
+                key={booking.id}
+                bookingId={booking.id}
+                caregiverFirstName={booking.caregiverFirstName}
+              />
+            ) : null}
           </div>
         </div>
 

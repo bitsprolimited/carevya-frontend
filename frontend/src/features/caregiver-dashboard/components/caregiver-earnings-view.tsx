@@ -46,6 +46,7 @@ import type {
   PayoutAccount,
   PayoutHistoryEntry,
 } from "@/features/caregiver-dashboard/types/earnings";
+import { ensureCaregiverPaymentAccountOnce } from "@/features/payments/services/payments-service";
 import { isCacheFresh } from "@/lib/page-cache";
 
 type EarningsPageCache = {
@@ -242,6 +243,7 @@ export function CaregiverEarningsView({
         const nextAccount = initialEmptyAccount
           ? null
           : mapPayoutAccount(payoutRes.payoutAccount ?? null);
+        if (nextAccount?.verified) void ensureCaregiverPaymentAccountOnce();
         const nextBanks = mapBankOptions(payoutRes.banks);
         const nextMin = koboToNaira(
           payoutRes.minWithdrawal ?? withdrawalsRes.minWithdrawal ?? 0,
